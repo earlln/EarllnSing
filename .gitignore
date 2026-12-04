@@ -1,0 +1,22 @@
+# Gradle / Android
+.gradle/
+build/
+/app/build/
+local.properties
+*.iml
+.idea/
+captures/
+.externalNativeBuild/
+.cxx/
+*.apk
+*.aab
+*.keystore
+*.jks
+
+# Node / 테스트 결과
+node_modules/
+tests/out/
+
+# 로컬 도구 설정
+.claude/
+.DS_Store
