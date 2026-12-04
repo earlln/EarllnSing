@@ -7,7 +7,7 @@ import { hasTimestamps, plainLines } from './lrc.js';
 import { httpGetJson, openExternal, saveFile, readClipboard, isNative, notifyReady } from './bridge.js';
 import { KaraokePlayer } from './player.js';
 
-export const APP_VERSION = '1.0.1';
+export const APP_VERSION = '1.0.2';
 
 const ui = {
   tab: 'all',

@@ -8,6 +8,10 @@
 버전을 올릴 때는 `app/build.gradle.kts`의 `versionName`/`versionCode`와
 `app/src/main/assets/web/js/app.js`의 `APP_VERSION`을 함께 바꾸고 여기에 기록합니다.
 
+## [1.0.2] - 2026-12-04
+### 수정
+- 안드로이드 빌드 오류 수정 (전체 화면 전환 함수 이름이 안드로이드 기본 함수와 겹침)
+
 ## [1.0.1] - 2026-12-04
 ### 변경
 - 앱 이름을 **EarllnSing**으로 변경 (홈 화면 이름, 공유 메뉴, 앱 상단 로고, APK 파일 이름)

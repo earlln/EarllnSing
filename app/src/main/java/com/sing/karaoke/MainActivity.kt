@@ -166,7 +166,7 @@ class MainActivity : Activity() {
             "saveFile" -> saveFile(id, data.optString("name"), data.optString("content"))
             "readClipboard" -> reply(id, true, readClipboard())
             "keepScreenOn" -> setKeepScreenOn(data.optBoolean("on"))
-            "immersive" -> setImmersive(data.optBoolean("on"))
+            "immersive" -> applyImmersive(data.optBoolean("on"))
         }
     }
 
@@ -238,7 +238,7 @@ class MainActivity : Activity() {
         else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 
-    private fun setImmersive(on: Boolean) {
+    private fun applyImmersive(on: Boolean) {
         immersive = on
         val controller = WindowCompat.getInsetsController(window, window.decorView)
         if (on) {
@@ -313,7 +313,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         webView.onResume()
-        if (immersive) setImmersive(true)
+        if (immersive) applyImmersive(true)
     }
 
     override fun onPause() {
