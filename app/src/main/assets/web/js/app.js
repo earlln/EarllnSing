@@ -7,7 +7,7 @@ import { hasTimestamps, plainLines } from './lrc.js';
 import { httpGetJson, openExternal, saveFile, readClipboard, isNative, notifyReady } from './bridge.js';
 import { KaraokePlayer } from './player.js';
 
-export const APP_VERSION = '1.0.0';
+export const APP_VERSION = '1.0.1';
 
 const ui = {
   tab: 'all',
@@ -102,7 +102,7 @@ function render() {
     listEl.append(el('div.empty', {}, [
       el('div.empty-icon', {}, '🎤'),
       el('h2', {}, '아직 곡이 없습니다'),
-      el('p', {}, '유튜브 앱에서 노래방(MR) 영상을 열고 [공유] → [Sing]을 누르거나,'),
+      el('p', {}, '유튜브 앱에서 노래방(MR) 영상을 열고 [공유] → [EarllnSing]을 누르거나,'),
       el('p', {}, '아래 버튼으로 유튜브 링크를 붙여넣어 곡을 추가하세요.'),
       el('button.btn.primary', { type: 'button', onclick: () => openEditor(null) }, '＋ 곡 추가'),
     ]));
@@ -353,7 +353,7 @@ function openEditor(song, preset = {}) {
     const q = `${f.artist.value} ${f.title.value} ${suffix}`.trim();
     if (!f.title.value.trim()) { toast('제목을 먼저 입력해 주세요'); return; }
     openExternal(`https://www.youtube.com/results?search_query=${encodeURIComponent(q)}`);
-    toast('유튜브에서 영상을 찾은 뒤 [공유] → [Sing]을 누르면 이 칸에 들어갑니다', 4500);
+    toast('유튜브에서 영상을 찾은 뒤 [공유] → [EarllnSing]을 누르면 이 칸에 들어갑니다', 4500);
   };
 
   const body = [
@@ -570,7 +570,7 @@ function openSettings() {
       fileInput,
     ]),
     el('div.set-section', {}, '정보'),
-    el('div.small', {}, `Sing 노래방 v${APP_VERSION} · 곡 ${store.songs().length}개`),
+    el('div.small', {}, `EarllnSing v${APP_VERSION} · 곡 ${store.songs().length}개`),
     el('div.small', {}, '영상은 유튜브 공식 플레이어로 재생됩니다. 가사 검색: LRCLIB (lrclib.net)'),
   ]);
 }

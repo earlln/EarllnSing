@@ -187,7 +187,7 @@ class MainActivity : Activity() {
                 val conn = URL(url).openConnection() as HttpURLConnection
                 conn.connectTimeout = 10000
                 conn.readTimeout = 15000
-                conn.setRequestProperty("User-Agent", "SingKaraoke/${BuildConfig.VERSION_NAME} (Android)")
+                conn.setRequestProperty("User-Agent", "EarllnSing/${BuildConfig.VERSION_NAME} (Android)")
                 conn.setRequestProperty("Accept", "application/json")
                 val code = conn.responseCode
                 val stream = if (code in 200..299) conn.inputStream else conn.errorStream

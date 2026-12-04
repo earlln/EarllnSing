@@ -48,11 +48,11 @@ jobs:
         run: |
           VERSION=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
           mkdir -p dist
-          cp app/build/outputs/apk/release/app-release.apk "dist/Sing-v${VERSION}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "dist/EarllnSing-v${VERSION}.apk"
           echo "VERSION=${VERSION}" >> "$GITHUB_ENV"
       - uses: actions/upload-artifact@v4
         with:
-          name: Sing-v${{ env.VERSION }}-apk
+          name: EarllnSing-v${{ env.VERSION }}-apk
           path: dist/*.apk
       - name: Publish release (tag)
         if: startsWith(github.ref, 'refs/tags/v')

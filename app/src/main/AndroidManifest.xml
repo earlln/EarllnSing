@@ -24,7 +24,7 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
-            <!-- 유튜브 앱에서 [공유] → [Sing] 으로 곡 추가 -->
+            <!-- 유튜브 앱에서 [공유] → [EarllnSing] 으로 곡 추가 -->
             <intent-filter android:label="@string/share_label">
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />

@@ -12,8 +12,8 @@ android {
         minSdk = 26
         targetSdk = 35
         // 버전 관리: 기능 추가 시 versionName(MAJOR.MINOR.PATCH)과 versionCode(+1)를 함께 올리고 CHANGELOG.md에 기록
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.0.1"
     }
 
     buildFeatures {
