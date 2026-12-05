@@ -175,6 +175,11 @@ body.playing #app { display: none; }
 .pc:active { background: var(--pri); }
 .pc.big { width: 88px; height: 88px; font-size: 34px; background: var(--pri); border-color: var(--pri); }
 .pc.sm { width: auto; height: auto; border-radius: 10px; padding: 9px 13px; font-size: 14px; }
+.mute-float { position: absolute; right: calc(16px + var(--safe-right, 0px)); top: 50%; transform: translateY(-50%); z-index: 10; width: 110px; height: 110px; border-radius: 50%; border: 3px solid rgba(255,255,255,.5); background: rgba(0,0,0,.45); color: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; font-weight: 800; box-shadow: 0 4px 16px rgba(0,0,0,.5); }
+.mute-float .mf-icon { font-size: 40px; line-height: 1; }
+.mute-float .mf-label { font-size: 15px; margin-top: 4px; }
+.mute-float.on { background: var(--hot); border-color: var(--hot); }
+.mute-float:active { transform: translateY(-50%) scale(.94); }
 .pc.close { width: 48px; height: 48px; font-size: 20px; }
 .p-progress { height: 22px; display: flex; align-items: center; cursor: pointer; position: relative; }
 .p-progress::before { content: ''; position: absolute; left: 0; right: 0; height: 6px; background: rgba(255,255,255,.2); border-radius: 3px; }

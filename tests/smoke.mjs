@@ -153,6 +153,14 @@ const st = () => page.evaluate(() => window.__ytPlayers.filter((p) => p.timer &&
 let s = await st();
 check(s.length === 1 && s[0].id === 'TJMR0000001' && s[0].state === 1 && !s[0].muted, '영상 하나를 소리 켜고 그대로 재생');
 check((await page.locator('.orig-float, .sync-panel').count()) === 0, '원곡 버튼/싱크 없음');
+// 큰 음소거 버튼: 소리만 끄고 영상은 계속
+check(await page.isVisible('.mute-float'), '음소거 버튼 항상 보임');
+await page.click('.mute-float');
+await page.waitForTimeout(300);
+s = await st();
+check(s[0].muted && s[0].state === 1, '음소거: 소리만 끄고 계속 재생');
+check((await page.locator('.mute-float').innerText()).includes('소리 켜기'), '음소거 상태 표시');
+await page.screenshot({ path: path.join(shotDir, '5-muted.png') });
 await page.screenshot({ path: path.join(shotDir, '4-playing.png') });
 
 // 조작 버튼
@@ -170,6 +178,11 @@ check((await page.locator('.p-repeat').innerText()).includes('전체 반복'), '
 await page.evaluate(`${P('TJMR0000001')}.seekTo(19.5)`);
 await page.waitForFunction(() => document.querySelector('.p-title').textContent.includes('밤편지'), null, { timeout: 5000 });
 check(true, '곡이 끝나면 다음 곡 자동 재생');
+await page.waitForTimeout(800);
+check((await st())[0].muted, '다음 곡에서도 음소거 유지');
+await page.click('.mute-float');
+await page.waitForTimeout(200);
+check(!(await st())[0].muted, '다시 누르면 소리 켜짐');
 // 마지막 곡 끝 → 처음으로
 await page.waitForTimeout(1500);
 await page.evaluate(`${P('KYMR0000002')}.seekTo(19.5)`);
@@ -183,12 +196,14 @@ check(await page.isHidden('#player'), '뒤로가기로 재생 종료');
 await page.setViewportSize({ width: 412, height: 860 });
 await page.click('#btn-settings');
 await page.click('.seg-btn >> text=한 곡 반복');
+await page.click('.seg-btn >> text=음소거로 시작');
 await page.click('.modal-head .icon-btn');
 await page.locator('.song-row').nth(1).click();
 await page.waitForTimeout(1500);
 await page.evaluate(`${P('KYMR0000002')}.seekTo(19.5)`);
 await page.waitForTimeout(1500);
 const rep = (await st()).find((x) => x.id === 'KYMR0000002');
+check(rep && rep.muted && (await page.locator('.mute-float').innerText()).includes('소리 켜기'), '설정: 음소거로 시작');
 check((await page.locator('.p-title').innerText()).includes('밤편지') && rep && rep.t < 3, `한 곡 반복 (${rep && rep.t.toFixed(1)}초)`);
 await page.evaluate(() => window.singHandleBack());
 

@@ -1,6 +1,7 @@
 // 재생 화면
 // - 곡마다 등록한 유튜브 영상 하나를 가로 전체 화면으로 그대로 재생한다
 // - 재생 관련 조작만: 재생/일시정지, 처음부터, 10초 앞/뒤, 이전/다음 곡, 종료
+// - 큰 음소거 버튼: 영상(가사)은 계속 진행되고 소리만 끈다. 시작 상태는 설정에서
 
 import { el, fmtTime, clamp } from './util.js';
 import * as store from './store.js';
@@ -44,6 +45,7 @@ export class KaraokePlayer {
     this.mr = null;
     this.mrReady = false;
     this.playing = false;
+    this.muted = false;
     this.counted = false;
     this.lastRaw = 0;
     this.lastRawAt = 0;
@@ -97,13 +99,19 @@ export class KaraokePlayer {
       u.progress,
     ]);
 
-    u.stage.append(u.video, u.loading, u.message, u.controls);
+    u.muteBtn = el('button.mute-float', {
+      type: 'button',
+      onclick: (e) => { e.stopPropagation(); this.toggleMute(); this.poke(); },
+    }, [(u.muteIcon = el('span.mf-icon')), (u.muteLabel = el('span.mf-label'))]);
+    u.stage.append(u.video, u.loading, u.message, u.controls, u.muteBtn);
     r.append(u.stage);
   }
 
   // ---------- 재생 ----------
   /** playlist: 곡 id 배열, index: 시작 위치 */
   playList(playlist, index) {
+    // 목록 재생을 시작할 때 설정값으로 시작하고, 이후 곡이 넘어가도 누른 상태를 유지한다
+    this.muted = !!store.settings().muteDefault;
     this.playlist = playlist.slice();
     this.index = clamp(index, 0, this.playlist.length - 1);
     const s = store.getSong(this.playlist[this.index]);
@@ -129,6 +137,7 @@ export class KaraokePlayer {
     u.loading.classList.remove('hidden');
     u.message.innerHTML = '';
     this.updateLabels();
+    this.updateMute();
     this.showControls();
 
     let YT;
@@ -153,7 +162,7 @@ export class KaraokePlayer {
         onReady: () => {
           if (this.mr !== mr) return;
           this.mrReady = true;
-          mr.unMute();
+          if (this.muted) mr.mute(); else mr.unMute();
           mr.setVolume(100);
           mr.playVideo();
         },
@@ -252,6 +261,19 @@ export class KaraokePlayer {
 
   duration() {
     return this.mr && this.mrReady && this.mr.getDuration ? this.mr.getDuration() || 0 : 0;
+  }
+
+  // ---------- 음소거 ----------
+  toggleMute(force) {
+    this.muted = force != null ? force : !this.muted;
+    if (this.mr && this.mrReady) { if (this.muted) this.mr.mute(); else this.mr.unMute(); }
+    this.updateMute();
+  }
+
+  updateMute() {
+    this.ui.muteBtn.classList.toggle('on', this.muted);
+    this.ui.muteIcon.textContent = this.muted ? '🔇' : '🔊';
+    this.ui.muteLabel.textContent = this.muted ? '소리 켜기' : '음소거';
   }
 
   // ---------- 조작 ----------

@@ -7,7 +7,8 @@ const SCHEMA = 2;
 
 export const DEFAULT_SETTINGS = {
   repeat: 'all',     // 'none' 반복 안 함, 'one' 한 곡 반복, 'all' 전체 반복
-  theme: 'auto',     // 'auto' 일출·일몰에 따라, 'light' 항상 밝게, 'dark' 항상 어둡게
+  theme: 'auto',
+  muteDefault: false, // 재생을 시작할 때 음소거로 시작할지     // 'auto' 일출·일몰에 따라, 'light' 항상 밝게, 'dark' 항상 어둡게
 };
 
 function emptyState() {
