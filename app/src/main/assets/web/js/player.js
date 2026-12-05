@@ -4,6 +4,7 @@
 // - 큰 음소거 버튼: 영상(가사)은 계속 진행되고 소리만 끈다. 시작 상태는 설정에서
 // - 확대: 영상 속 가사가 크게 보이도록 아래쪽 기준으로 화면을 키운다 (가장자리 잘림)
 // - 유튜브 자동 자막은 부정확해서 끈다
+// - 유튜브처럼 화면 왼쪽/오른쪽을 두 번 톡톡 치면 10초 뒤로/앞으로 (계속 치면 더 이동)
 
 import { el, fmtTime, clamp } from './util.js';
 import * as store from './store.js';
@@ -68,7 +69,12 @@ export class KaraokePlayer {
       onclick: (e) => { e.stopPropagation(); fn(); this.poke(); },
     }, label);
 
-    u.stage = el('div.stage', { onclick: () => this.toggleControls() });
+    u.stage = el('div.stage');
+    u.stage.addEventListener('pointerup', (e) => {
+      if (e.target.closest('button, .p-progress, .p-message')) return;
+      this.handleTap(e);
+    });
+    u.seekInd = { left: el('div.seek-ind.left'), right: el('div.seek-ind.right') };
     u.video = el('div.video-wrap', {}, [el('div', { id: 'yt-mr' })]);
     u.loading = el('div.p-loading', {}, '불러오는 중…');
     u.message = el('div.p-message');
@@ -103,7 +109,7 @@ export class KaraokePlayer {
       type: 'button',
       onclick: (e) => { e.stopPropagation(); this.toggleMute(); this.poke(); },
     }, [(u.muteIcon = el('span.mf-icon')), (u.muteLabel = el('span.mf-label'))]);
-    u.stage.append(u.video, u.loading, u.message, u.controls, u.muteBtn);
+    u.stage.append(u.video, u.loading, u.message, u.seekInd.left, u.seekInd.right, u.controls, u.muteBtn);
     r.append(u.stage);
   }
 
@@ -169,6 +175,8 @@ export class KaraokePlayer {
           this.hideCaptions();
           mr.playVideo();
         },
+        // 자막 모듈이 (계정/기기 설정 때문에) 뒤늦게 켜질 때마다 다시 끈다
+        onApiChange: () => { if (this.mr === mr) this.hideCaptions(); },
         onStateChange: (e) => { if (this.mr === mr) this.onMrState(e.data); },
         onError: (e) => { if (this.mr === mr) this.showError(YT_ERRORS[e.data] || `재생 오류 (${e.data})`, true); },
       },
@@ -202,7 +210,13 @@ export class KaraokePlayer {
     const u = this.ui;
     if (s === 1) {
       u.loading.classList.add('hidden');
-      if (!this.counted) { this.counted = true; store.markPlayed(this.song.id); this.hideCaptions(); }
+      if (!this.counted) {
+        this.counted = true;
+        store.markPlayed(this.song.id);
+        // 자막은 재생이 시작된 뒤에 켜지는 경우가 있어 몇 번 더 끈다
+        for (const ms of [500, 1500, 4000]) setTimeout(() => this.hideCaptions(), ms);
+      }
+      this.hideCaptions();
       this.playing = true;
       u.playBtn.textContent = '⏸';
       this.lastRaw = this.mr.getCurrentTime();
@@ -271,6 +285,7 @@ export class KaraokePlayer {
   hideCaptions() {
     const mr = this.mr;
     if (!mr) return;
+    try { mr.setOption && mr.setOption('captions', 'track', {}); } catch {}
     try { mr.unloadModule && mr.unloadModule('captions'); } catch {}
     try { mr.unloadModule && mr.unloadModule('cc'); } catch {}
   }
@@ -383,6 +398,40 @@ export class KaraokePlayer {
     this.hideTimer = setTimeout(() => {
       if (this.playing && !this.dragging) this.root.classList.remove('show-controls');
     }, 4000);
+  }
+
+  /**
+   * 화면 톡톡: 한 번 → 조작 버튼 보이기/숨기기
+   * 왼쪽·오른쪽 1/3을 두 번 → 10초 뒤로·앞으로, 이어서 치면 10초씩 더
+   */
+  handleTap(e) {
+    const rect = this.ui.stage.getBoundingClientRect();
+    const x = (e.clientX - rect.left) / rect.width;
+    const zone = x < 0.35 ? 'left' : x > 0.65 ? 'right' : 'center';
+    const now = performance.now();
+    const seq = this.tapSeq;
+    clearTimeout(this.tapTimer);
+    if (zone !== 'center' && seq && seq.zone === zone && now - seq.at < 450) {
+      seq.at = now;
+      seq.total += 10;
+      this.seekBy(zone === 'left' ? -10 : 10);
+      this.showSeekInd(zone, seq.total);
+      return;
+    }
+    this.tapSeq = { zone, at: now, total: 0 };
+    if (zone === 'center') { this.toggleControls(); return; }
+    // 두 번째 톡을 기다렸다가 오지 않으면 한 번 톡으로 처리
+    this.tapTimer = setTimeout(() => this.toggleControls(), 300);
+  }
+
+  showSeekInd(zone, sec) {
+    const ind = this.ui.seekInd[zone];
+    ind.textContent = zone === 'left' ? `⏪ ${sec}초` : `${sec}초 ⏩`;
+    ind.classList.remove('show');
+    void ind.offsetWidth;
+    ind.classList.add('show');
+    clearTimeout(ind.timer);
+    ind.timer = setTimeout(() => ind.classList.remove('show'), 700);
   }
 
   toggleControls() {

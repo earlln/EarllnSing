@@ -160,6 +160,11 @@ body.playing #app { display: none; }
 .p-loading, .p-message { position: absolute; left: 50%; top: 45%; transform: translate(-50%, -50%); z-index: 7; text-align: center; font-size: 18px; }
 .p-message { background: rgba(0,0,0,.85); padding: 18px; border-radius: 14px; max-width: 90vw; line-height: 1.5; }
 .p-message:empty { display: none; }
+/* 두 번 톡톡 이동 표시 */
+.seek-ind { position: absolute; top: 0; bottom: 0; width: 35%; z-index: 9; display: flex; align-items: flex-start; justify-content: center; padding-top: 24vh; font-size: 26px; font-weight: 800; color: #fff; text-shadow: 0 2px 8px rgba(0,0,0,.8); opacity: 0; pointer-events: none; transition: opacity .25s; }
+.seek-ind.left { left: 0; background: radial-gradient(ellipse at 0% 50%, rgba(255,255,255,.22), transparent 70%); }
+.seek-ind.right { right: 0; background: radial-gradient(ellipse at 100% 50%, rgba(255,255,255,.22), transparent 70%); }
+.seek-ind.show { opacity: 1; transition: none; }
 .p-msg-actions { display: flex; gap: 8px; justify-content: center; margin-top: 12px; }
 
 

@@ -9,7 +9,7 @@ import { openExternal, saveFile, readClipboard, isNative, notifyReady } from './
 import { KaraokePlayer } from './player.js';
 import { startThemeClock, refreshTheme, todaySunText } from './theme.js';
 
-export const APP_VERSION = '1.6.0';
+export const APP_VERSION = '1.7.0';
 
 const ui = { tab: 'all', query: '', artist: null };
 let player;
