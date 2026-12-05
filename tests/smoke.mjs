@@ -215,6 +215,29 @@ await page.click('text=🔍 확대');
 check(await page.evaluate(() => document.querySelector('#player').classList.contains('zoomed')), '확대 버튼');
 await page.screenshot({ path: path.join(shotDir, '6b-zoomed.png') });
 await page.click('text=🔍 원래대로');
+// 핀치 줌: 두 손가락 벌리기 → 확대, 배율 기억 / 오므리기 → 원래 크기
+const pinch = (d0, d1) => page.evaluate(([d0, d1]) => {
+  const stage = document.querySelector('.stage');
+  const r = stage.getBoundingClientRect();
+  const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+  const ev = (type, id, x) => stage.dispatchEvent(new PointerEvent(type, { pointerId: id, pointerType: 'touch', clientX: x, clientY: cy, bubbles: true }));
+  ev('pointerdown', 1, cx - d0 / 2); ev('pointerdown', 2, cx + d0 / 2);
+  for (let i = 1; i <= 5; i++) { const d = d0 + (d1 - d0) * i / 5; ev('pointermove', 1, cx - d / 2); ev('pointermove', 2, cx + d / 2); }
+  ev('pointerup', 1, cx - d1 / 2); ev('pointerup', 2, cx + d1 / 2);
+}, [d0, d1]);
+const ctlBefore = await page.evaluate(() => document.querySelector('#player').classList.contains('show-controls'));
+await pinch(100, 200);
+await page.waitForTimeout(400);
+const zl = await page.evaluate(() => JSON.parse(localStorage.getItem('sing.state.v1')).settings.zoomLevel);
+check(await page.evaluate(() => document.querySelector('#player').classList.contains('zoomed')) && Math.abs(zl - 2) < 0.05, `핀치로 확대, 배율 기억 (${zl}배)`);
+check((await page.evaluate(() => document.querySelector('.video-wrap').style.transform)).includes('scale(2'), '확대 배율 적용');
+check(ctlBefore === await page.evaluate(() => document.querySelector('#player').classList.contains('show-controls')), '핀치는 톡으로 처리 안 함');
+await page.click('text=🔍 원래대로');
+await page.click('text=🔍 확대');
+check((await page.evaluate(() => document.querySelector('.video-wrap').style.transform)).includes('scale(2'), '🔍 버튼은 맞춘 배율로');
+await pinch(200, 60);
+await page.waitForTimeout(200);
+check(!(await page.evaluate(() => document.querySelector('#player').classList.contains('zoomed'))), '오므리면 원래 크기');
 check(!(await page.evaluate(() => document.querySelector('#player').classList.contains('zoomed'))), '확대 해제');
 check((await page.locator('.p-repeat').innerText()).includes('전체 반복'), '반복 상태 표시');
 
@@ -241,7 +264,8 @@ await page.setViewportSize({ width: 412, height: 860 });
 await page.click('#btn-settings');
 await page.click('.seg-btn >> text=한 곡 반복');
 await page.click('.seg-btn >> text=줄인 음량으로 시작');
-await page.click('.seg-btn >> text=10%');
+await page.locator('input.range').fill('10');
+check((await page.locator('.range-val').innerText()) === '10%', '음축소 음량 슬라이더');
 await page.click('.seg-btn >> text=확대해서 시작');
 await page.click('.modal-head .icon-btn');
 await page.locator('.song-row').nth(1).click();

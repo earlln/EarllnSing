@@ -9,7 +9,7 @@ import { openExternal, saveFile, readClipboard, isNative, notifyReady } from './
 import { KaraokePlayer } from './player.js';
 import { startThemeClock, refreshTheme, todaySunText } from './theme.js';
 
-export const APP_VERSION = '1.8.1';
+export const APP_VERSION = '1.9.0';
 
 const ui = { tab: 'all', query: '', artist: null };
 let player;
@@ -453,14 +453,17 @@ function openSettings() {
     },
   }, label)));
 
-  const levelRow = el('div.seg', {}, [10, 20, 30, 50].map((v) => el('button.seg-btn', {
-    type: 'button', 'data-on': (Number(st.quietLevel) || 20) === v ? '1' : null,
-    onclick: (e) => {
-      store.updateSettings({ quietLevel: v });
-      levelRow.querySelectorAll('.seg-btn').forEach((b) => b.removeAttribute('data-on'));
-      e.currentTarget.setAttribute('data-on', '1');
-    },
-  }, `${v}%`)));
+  // 음축소 음량: 0~90% 슬라이더 (5% 단위)
+  const levelVal = el('span.range-val', {}, `${store.quietLevel()}%`);
+  const levelInput = el('input.range', { type: 'range', min: '0', max: '90', step: '5', value: String(store.quietLevel()) });
+  levelInput.addEventListener('input', () => {
+    store.updateSettings({ quietLevel: Number(levelInput.value) });
+    levelVal.textContent = `${levelInput.value}%`;
+  });
+  const levelRow = el('div.range-row', {}, [levelInput, levelVal]);
+
+  const zoomInfo = el('span', {}, `확대 배율 ${store.zoomLevel().toFixed(1)}배`);
+  const zoomReset = el('button.btn.sm', { type: 'button', onclick: () => { store.updateSettings({ zoomLevel: 1.35 }); zoomInfo.textContent = `확대 배율 ${store.zoomLevel().toFixed(1)}배`; toast('확대 배율을 처음 값으로 돌렸습니다'); } }, '배율 초기화');
 
   openModal('설정', [
     el('div.set-section', {}, '화면 (주간/야간)'),
@@ -472,7 +475,7 @@ function openSettings() {
     el('div.hint', {}, '전체 반복: 재생을 시작한 목록(전체/애창곡/가수별 등)을 끝까지 재생한 뒤 처음부터 다시 재생합니다.'),
 
     el('div.set-section', {}, '음축소'),
-    el('div.small', {}, '버튼을 누르면 줄어드는 음량'),
+    el('div.small', {}, '버튼을 누르면 줄어드는 음량 (0% = 소리 없음)'),
     levelRow,
     el('div.small', {}, '재생을 시작할 때'),
     muteRow,
@@ -480,7 +483,8 @@ function openSettings() {
 
     el('div.set-section', {}, '재생 화면 크기'),
     zoomRow,
-    el('div.hint', {}, '확대: 영상 속 가사가 크게 보이도록 화면을 키웁니다 (가장자리가 조금 잘립니다). 재생 화면의 🔍 버튼으로도 바꿀 수 있습니다.'),
+    el('div.row', {}, [zoomInfo, zoomReset]),
+    el('div.hint', {}, '확대: 영상 속 가사가 크게 보이도록 화면을 키웁니다 (가장자리가 조금 잘립니다). 재생 화면에서 두 손가락으로 벌리거나 오므려 배율을 맞추면 기억합니다. 🔍 버튼은 원래 크기 ↔ 맞춘 배율.'),
 
     el('div.set-section', {}, '노래방 번호'),
     el('div.hint', {}, '번호가 비어 있는 곡의 태진·금영 번호를 한꺼번에 찾습니다. (비공식 번호 검색 서비스 사용)'),

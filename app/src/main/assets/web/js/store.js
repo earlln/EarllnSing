@@ -9,7 +9,8 @@ export const DEFAULT_SETTINGS = {
   repeat: 'all',     // 'none' 반복 안 함, 'one' 한 곡 반복, 'all' 전체 반복
   theme: 'auto',
   muteDefault: false, // 재생을 시작할 때 음량을 줄인 채로 시작할지 (예전 이름 유지)
-  quietLevel: 20,     // 음축소를 눌렀을 때 음량(%)
+  quietLevel: 20,     // 음축소를 눌렀을 때 음량(%) 0~90
+  zoomLevel: 1.35,    // 확대 배율 (핀치로 맞춘 값 기억) 1~2.5
   zoomDefault: false, // 재생을 시작할 때 화면 확대(영상 속 가사 크게)로 시작할지     // 'auto' 일출·일몰에 따라, 'light' 항상 밝게, 'dark' 항상 어둡게
 };
 
@@ -66,6 +67,20 @@ function save() {
 }
 
 export const settings = () => state.settings;
+
+/** 음축소 음량(%) */
+export function quietLevel() {
+  const v = Number(state.settings.quietLevel);
+  return Number.isFinite(v) ? Math.min(90, Math.max(0, v)) : 20;
+}
+
+export const ZOOM_MIN = 1;
+export const ZOOM_MAX = 2.5;
+/** 확대 배율 */
+export function zoomLevel() {
+  const v = Number(state.settings.zoomLevel);
+  return Number.isFinite(v) && v > 1 ? Math.min(ZOOM_MAX, v) : 1.35;
+}
 
 export function updateSettings(patch) {
   state.settings = { ...state.settings, ...patch };

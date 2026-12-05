@@ -142,6 +142,9 @@ body.playing #app { display: none; }
 .seg { display: flex; gap: 6px; }
 .seg-btn { flex: 1; background: var(--bg3); border: 1px solid var(--line); border-radius: 10px; padding: 12px 4px; font-size: 14px; }
 .seg-btn[data-on] { background: var(--pri); border-color: var(--pri); color: #fff; font-weight: 700; }
+.range-row { display: flex; align-items: center; gap: 12px; margin: 6px 0; }
+.range { flex: 1; height: 36px; accent-color: var(--pri); }
+.range-val { min-width: 48px; text-align: right; font-weight: 800; font-size: 18px; font-variant-numeric: tabular-nums; }
 .safety { color: var(--warn); margin-top: 8px; }
 
 .toast { position: fixed; left: 50%; bottom: 90px; transform: translateX(-50%) translateY(20px); background: var(--toast-bg); color: var(--text); border: 1px solid var(--pri); padding: 10px 16px; box-shadow: 0 4px 14px rgba(0,0,0,.2); border-radius: 12px; font-size: 14px; opacity: 0; pointer-events: none; transition: all .2s; z-index: 300; max-width: 90vw; text-align: center; }
@@ -153,7 +156,10 @@ body.playing #app { display: none; }
 /* 노래방 영상을 화면 가득 (영상 속 가사가 최대한 크게 보이도록) */
 .video-wrap { position: absolute; inset: 0; transition: transform .25s; transform-origin: 50% 85%; }
 /* 확대: 영상 속 가사(보통 아래쪽)가 크게 보이도록 아래쪽 기준으로 키운다 */
-.player.zoomed .video-wrap { transform: scale(1.35); }
+/* 배율은 player.js가 transform으로 직접 넣는다 (핀치 조절) */
+.stage { touch-action: none; }
+.zoom-ind { position: absolute; left: 50%; top: 22%; transform: translateX(-50%); z-index: 9; background: rgba(0,0,0,.6); color: #fff; font-size: 22px; font-weight: 800; border-radius: 14px; padding: 8px 18px; opacity: 0; pointer-events: none; transition: opacity .25s; }
+.zoom-ind.show { opacity: 1; transition: none; }
 .video-wrap iframe, .video-wrap > div { width: 100%; height: 100%; border: 0; pointer-events: none; }
 /* 원곡 플레이어: 소리만 쓰고 화면에는 거의 보이지 않게 둔다 (완전히 숨기면 재생이 멈출 수 있음) */
 

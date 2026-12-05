@@ -3,6 +3,7 @@
 // - 재생 관련 조작만: 재생/일시정지, 처음부터, 10초 앞/뒤, 이전/다음 곡, 종료
 // - 큰 음축소 버튼: 영상(가사)은 계속 진행되고 음량만 확 줄인다. 시작 상태와 줄일 음량은 설정에서
 // - 확대: 영상 속 가사가 크게 보이도록 아래쪽 기준으로 화면을 키운다 (가장자리 잘림)
+//   두 손가락 핀치로 배율 조절, 맞춘 배율은 기억
 // - 유튜브 자동 자막은 부정확해서 끈다
 // - 유튜브처럼 화면 왼쪽/오른쪽을 두 번 톡톡 치면 10초 뒤로/앞으로 (계속 치면 더 이동)
 
@@ -71,9 +72,12 @@ export class KaraokePlayer {
 
     u.stage = el('div.stage');
     u.stage.addEventListener('pointerup', (e) => {
+      if (this.pinchUsed) return;
       if (e.target.closest('button, .p-progress, .p-message')) return;
       this.handleTap(e);
     });
+    this.bindPinch(u.stage);
+    u.zoomInd = el('div.zoom-ind');
     u.seekInd = { left: el('div.seek-ind.left'), right: el('div.seek-ind.right') };
     u.video = el('div.video-wrap', {}, [el('div', { id: 'yt-mr' })]);
     u.loading = el('div.p-loading', {}, '불러오는 중…');
@@ -109,7 +113,7 @@ export class KaraokePlayer {
       type: 'button',
       onclick: (e) => { e.stopPropagation(); this.toggleMute(); this.poke(); },
     }, [(u.muteIcon = el('span.mf-icon')), (u.muteLabel = el('span.mf-label'))]);
-    u.stage.append(u.video, u.loading, u.message, u.seekInd.left, u.seekInd.right, u.controls, u.muteBtn);
+    u.stage.append(u.video, u.loading, u.message, u.seekInd.left, u.seekInd.right, u.zoomInd, u.controls, u.muteBtn);
     r.append(u.stage);
   }
 
@@ -295,7 +299,61 @@ export class KaraokePlayer {
     this.updateZoom();
   }
 
+  /** 두 손가락 핀치: 벌리면 확대, 오므리면 축소. 손을 떼면 배율을 저장 */
+  bindPinch(stage) {
+    const pts = new Map();
+    const dist = () => { const [a, b] = [...pts.values()]; return Math.hypot(a.x - b.x, a.y - b.y) || 1; };
+    stage.addEventListener('pointerdown', (e) => {
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pts.size === 1) this.pinchUsed = false;
+      if (pts.size === 2) {
+        this.pinch = { d0: dist(), s0: this.zoomed ? store.zoomLevel() : 1, scale: null };
+        this.pinchUsed = true;
+        clearTimeout(this.tapTimer);
+        this.tapSeq = null;
+      }
+    });
+    stage.addEventListener('pointermove', (e) => {
+      if (!pts.has(e.pointerId)) return;
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (!this.pinch || pts.size < 2) return;
+      const scale = clamp(this.pinch.s0 * (dist() / this.pinch.d0), store.ZOOM_MIN, store.ZOOM_MAX);
+      this.pinch.scale = scale;
+      this.applyScale(scale, true);
+      this.showZoomInd(scale);
+    });
+    const up = (e) => {
+      if (!pts.delete(e.pointerId)) return;
+      if (this.pinch && pts.size < 2) {
+        const scale = this.pinch.scale;
+        this.pinch = null;
+        if (scale != null) {
+          if (scale < 1.05) this.zoomed = false;
+          else { this.zoomed = true; store.updateSettings({ zoomLevel: Math.round(scale * 100) / 100 }); }
+        }
+        this.updateZoom();
+      }
+    };
+    stage.addEventListener('pointerup', up);
+    stage.addEventListener('pointercancel', up);
+  }
+
+  applyScale(scale, live) {
+    const v = this.ui.video;
+    v.style.transition = live ? 'none' : '';
+    v.style.transform = scale > 1 ? `scale(${scale})` : '';
+  }
+
+  showZoomInd(scale) {
+    const ind = this.ui.zoomInd;
+    ind.textContent = scale < 1.05 ? '원래 크기' : `${scale.toFixed(1)}배`;
+    ind.classList.add('show');
+    clearTimeout(ind.timer);
+    ind.timer = setTimeout(() => ind.classList.remove('show'), 800);
+  }
+
   updateZoom() {
+    this.applyScale(this.zoomed ? store.zoomLevel() : 1, false);
     this.root.classList.toggle('zoomed', this.zoomed);
     this.ui.zoomBtn.textContent = this.zoomed ? '🔍 원래대로' : '🔍 확대';
   }
@@ -303,7 +361,7 @@ export class KaraokePlayer {
   // ---------- 음축소 ----------
   /** 지금 적용할 음량(%). this.muted = 음량을 줄인 상태 */
   volume() {
-    return this.muted ? Number(store.settings().quietLevel) || 20 : 100;
+    return this.muted ? store.quietLevel() : 100;
   }
 
   toggleMute(force) {
