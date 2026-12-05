@@ -193,6 +193,7 @@ body.playing #app { display: none; }
 .mute-float .mf-label { font-size: 15px; margin-top: 4px; }
 .mute-float.on { background: var(--hot); border-color: var(--hot); }
 .mute-float:active { transform: translateY(-50%) scale(.94); }
+.pc.sm.on { background: var(--pri); border-color: var(--pri); }
 .pc.close { width: 48px; height: 48px; font-size: 20px; }
 .p-progress { height: 44px; display: flex; align-items: center; cursor: pointer; position: relative; touch-action: none; margin: -12px 0 -8px; }
 .p-progress-track { position: relative; width: 100%; height: 8px; background: rgba(255,255,255,.25); border-radius: 4px; }

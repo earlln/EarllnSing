@@ -4,10 +4,10 @@
 // - 큰 음축소 버튼: 영상(가사)은 계속 진행되고 음량만 확 줄인다. 시작 상태와 줄일 음량은 설정에서
 // - 확대: 영상 속 가사가 크게 보이도록 아래쪽 기준으로 화면을 키운다 (가장자리 잘림)
 //   두 손가락 핀치로 배율 조절, 맞춘 배율은 기억
-// - 유튜브 자동 자막은 부정확해서 끈다
+// - 유튜브 자막: 곡마다 켜기/끄기 (기본 끔, 켜면 크게). 가사가 자막으로만 나오는 영상용
 // - 유튜브처럼 화면 왼쪽/오른쪽을 두 번 톡톡 치면 10초 뒤로/앞으로 (계속 치면 더 이동)
 
-import { el, fmtTime, clamp } from './util.js';
+import { el, fmtTime, clamp, toast } from './util.js';
 import * as store from './store.js';
 import { keepScreenOn, setImmersive, setLandscape } from './bridge.js';
 
@@ -96,6 +96,7 @@ export class KaraokePlayer {
       el('div.ctl-top', {}, [
         btn('✕', 'close', () => this.close(), '닫기'),
         el('div.ctl-info', {}, [u.title, el('div.ctl-sub', {}, [u.time, u.repeatInfo])]),
+        (u.ccBtn = btn('💬 자막', 'sm', () => this.toggleCaptions(), '유튜브 자막 켜기/끄기 (곡마다 기억)')),
         (u.zoomBtn = btn('🔍 확대', 'sm', () => this.toggleZoom(), '화면 확대 (가사 크게)')),
         btn('✏ 편집', 'sm', () => { this.pause(); this.onEditSong && this.onEditSong(this.song); }, '곡 편집'),
       ]),
@@ -134,6 +135,8 @@ export class KaraokePlayer {
     clearTimeout(this.errorSkipTimer);
     this.song = song;
     this.mrIdLoaded = song.mrId;     // 편집으로 영상이 바뀌었는지 알기 위해 기억
+    this.ccOn = !!song.cc;
+    this.ccWarned = false;
     this.counted = false;
     this.lastRaw = 0;
     this.lastRawAt = performance.now();
@@ -150,6 +153,7 @@ export class KaraokePlayer {
     this.updateLabels();
     this.updateMute();
     this.updateZoom();
+    this.updateCaptionsBtn();
     this.showControls();
 
     let YT;
@@ -164,7 +168,7 @@ export class KaraokePlayer {
     u.video.innerHTML = '<div id="yt-mr"></div>';
     const vars = {
       autoplay: 1, controls: 0, disablekb: 1, fs: 0, rel: 0, playsinline: 1,
-      iv_load_policy: 3, modestbranding: 1, cc_load_policy: 0, origin: location.origin,
+      iv_load_policy: 3, modestbranding: 1, cc_load_policy: this.ccOn ? 1 : 0, cc_lang_pref: 'ko', hl: 'ko', origin: location.origin,
     };
 
     // 곡을 빨리 넘길 때 이전 플레이어의 늦은 이벤트는 무시한다
@@ -176,11 +180,11 @@ export class KaraokePlayer {
           this.mrReady = true;
           mr.unMute();
           mr.setVolume(this.volume());
-          this.hideCaptions();
+          this.applyCaptions();
           mr.playVideo();
         },
         // 자막 모듈이 (계정/기기 설정 때문에) 뒤늦게 켜질 때마다 다시 끈다
-        onApiChange: () => { if (this.mr === mr) this.hideCaptions(); },
+        onApiChange: () => { if (this.mr === mr) this.applyCaptions(); },
         onStateChange: (e) => { if (this.mr === mr) this.onMrState(e.data); },
         onError: (e) => { if (this.mr === mr) this.showError(YT_ERRORS[e.data] || `재생 오류 (${e.data})`, true); },
       },
@@ -218,9 +222,9 @@ export class KaraokePlayer {
         this.counted = true;
         store.markPlayed(this.song.id);
         // 자막은 재생이 시작된 뒤에 켜지는 경우가 있어 몇 번 더 끈다
-        for (const ms of [500, 1500, 4000]) setTimeout(() => this.hideCaptions(), ms);
+        for (const ms of [500, 1500, 4000]) setTimeout(() => this.applyCaptions(ms === 4000), ms);
       }
-      this.hideCaptions();
+      this.applyCaptions();
       this.playing = true;
       u.playBtn.textContent = '⏸';
       this.lastRaw = this.mr.getCurrentTime();
@@ -285,7 +289,45 @@ export class KaraokePlayer {
   }
 
   // ---------- 자막 / 확대 ----------
-  /** 유튜브 자동 자막(부정확)을 끈다. 계정 설정에 따라 켜져 나오는 경우가 있다 */
+  /** 곡 설정대로 자막을 켜거나 끈다. lastTry=true면 자막이 없을 때 알려 준다 */
+  applyCaptions(lastTry = false) {
+    if (this.ccOn) this.showCaptions(lastTry);
+    else this.hideCaptions();
+  }
+
+  /** 유튜브 자막을 크게 켠다. 한국어 자막(직접 올린 것 우선)을 고른다 */
+  showCaptions(lastTry) {
+    const mr = this.mr;
+    if (!mr || !this.mrReady) return;
+    try { mr.loadModule && mr.loadModule('captions'); } catch {}
+    let list = [];
+    try { list = (mr.getOption && mr.getOption('captions', 'tracklist')) || []; } catch {}
+    if (list.length) {
+      const ko = list.filter((t) => /^ko/i.test(t.languageCode || ''));
+      const pick = ko.find((t) => t.kind !== 'asr') || ko[0] || list.find((t) => t.kind !== 'asr') || list[0];
+      try { mr.setOption('captions', 'track', { languageCode: pick.languageCode }); } catch {}
+    } else if (lastTry && !this.ccWarned && this.playing) {
+      this.ccWarned = true;
+      toast('이 영상에는 유튜브 자막이 없는 것 같습니다. 가사가 들어간 영상으로 바꿔 보세요.', 4000);
+    }
+    try { mr.setOption && mr.setOption('captions', 'fontSize', 3); } catch {}
+  }
+
+  toggleCaptions(force) {
+    this.ccOn = force != null ? force : !this.ccOn;
+    if (this.song) store.updateSong(this.song.id, { cc: this.ccOn });
+    this.ccWarned = false;
+    this.updateCaptionsBtn();
+    this.applyCaptions();
+    if (this.ccOn) setTimeout(() => this.applyCaptions(true), 2500);
+  }
+
+  updateCaptionsBtn() {
+    this.ui.ccBtn.textContent = this.ccOn ? '💬 자막 끄기' : '💬 자막 켜기';
+    this.ui.ccBtn.classList.toggle('on', this.ccOn);
+  }
+
+  /** 유튜브 자막을 끈다. 계정·기기 설정 때문에 켜져 나오는 경우가 있다 */
   hideCaptions() {
     const mr = this.mr;
     if (!mr) return;

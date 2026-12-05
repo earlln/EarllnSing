@@ -44,7 +44,9 @@
     isMuted() { return this.muted; }
     setPlaybackRate(r) { this.log('rate', r); this.base = this.getCurrentTime(); this.startedAt = performance.now(); this.rate = r; }
     getPlaybackRate() { return this.rate; }
-    setOption(...a) { this.log('setOption', a.join(',')); }
+    setOption(...a) { this.log('setOption', a.map((x) => typeof x === 'object' ? JSON.stringify(x) : x).join(',')); }
+    loadModule(m) { this.log('load', m); }
+    getOption(mod, opt) { if (mod === 'captions' && opt === 'tracklist') return window.__mockTracks || [{ languageCode: 'ko', kind: 'asr' }, { languageCode: 'ko', kind: '' }]; }
     unloadModule(m) { this.log('unload', m); }
     getDuration() { return this.dur; }
     getPlayerState() { return this.state; }

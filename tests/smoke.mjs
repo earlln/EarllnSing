@@ -210,6 +210,17 @@ const dt3 = (await st())[0].t;
 check(Math.abs(dt3 - dt2) < 2, '한 번 톡은 이동 안 함');
 if (!(await page.evaluate(() => document.querySelector('#player').classList.contains('show-controls')))) await tapAt(0.5, 1);
 check((await page.evaluate(() => window.__ytlog.some((l) => l[1] === 'setOption' && l[2].startsWith('captions,track')))), '자막 트랙 끄기');
+// 자막: 곡마다 켜기 (한국어 직접 올린 자막, 크게), 다시 열어도 기억
+await page.evaluate(() => { window.__ytlog.length = 0; });
+await page.click('text=💬 자막 켜기');
+await page.waitForTimeout(300);
+const ccLog = await page.evaluate(() => window.__ytlog.filter((l) => l[1] === 'setOption').map((l) => l[2]));
+check(ccLog.includes('captions,track,{"languageCode":"ko"}') && ccLog.includes('captions,fontSize,3'), `자막 켜기: 한국어 자막 크게 (${ccLog.slice(-2)})`);
+check(await page.evaluate(() => JSON.parse(localStorage.getItem('sing.state.v1')).songs[0].cc === true), '자막 켜기 곡에 기억');
+check((await page.locator('.pc.sm.on').innerText()).includes('자막 끄기'), '자막 버튼 상태');
+await page.click('text=💬 자막 끄기');
+await page.waitForTimeout(200);
+check(await page.evaluate(() => JSON.parse(localStorage.getItem('sing.state.v1')).songs[0].cc === false), '자막 끄기 기억');
 // 확대
 await page.click('text=🔍 확대');
 check(await page.evaluate(() => document.querySelector('#player').classList.contains('zoomed')), '확대 버튼');

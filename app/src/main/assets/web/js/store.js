@@ -51,6 +51,7 @@ function normalizeSong(s) {
     mrId: s.mrId || '',                        // 재생할 유튜브 영상 (예전 이름 그대로 유지: 백업 호환)
     tjNo: String(s.tjNo || '').replace(/\D/g, ''),   // 태진(TJ) 노래방 번호
     kyNo: String(s.kyNo || '').replace(/\D/g, ''),   // 금영 노래방 번호
+    cc: !!s.cc,                                // 유튜브 자막 켜기 (가사가 자막으로만 나오는 영상)
     fav: !!s.fav,
     playCount: Number(s.playCount) || 0,
     lastPlayed: Number(s.lastPlayed) || 0,
