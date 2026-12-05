@@ -1,7 +1,7 @@
 // 재생 화면
 // - 곡마다 등록한 유튜브 영상 하나를 가로 전체 화면으로 그대로 재생한다
 // - 재생 관련 조작만: 재생/일시정지, 처음부터, 10초 앞/뒤, 이전/다음 곡, 종료
-// - 큰 음소거 버튼: 영상(가사)은 계속 진행되고 소리만 끈다. 시작 상태는 설정에서
+// - 큰 음량 줄이기 버튼: 영상(가사)은 계속 진행되고 음량만 확 줄인다. 시작 상태와 줄일 음량은 설정에서
 // - 확대: 영상 속 가사가 크게 보이도록 아래쪽 기준으로 화면을 키운다 (가장자리 잘림)
 // - 유튜브 자동 자막은 부정확해서 끈다
 // - 유튜브처럼 화면 왼쪽/오른쪽을 두 번 톡톡 치면 10초 뒤로/앞으로 (계속 치면 더 이동)
@@ -170,8 +170,8 @@ export class KaraokePlayer {
         onReady: () => {
           if (this.mr !== mr) return;
           this.mrReady = true;
-          if (this.muted) mr.mute(); else mr.unMute();
-          mr.setVolume(100);
+          mr.unMute();
+          mr.setVolume(this.volume());
           this.hideCaptions();
           mr.playVideo();
         },
@@ -300,17 +300,23 @@ export class KaraokePlayer {
     this.ui.zoomBtn.textContent = this.zoomed ? '🔍 원래대로' : '🔍 확대';
   }
 
-  // ---------- 음소거 ----------
+  // ---------- 음량 줄이기 ----------
+  /** 지금 적용할 음량(%). this.muted = 음량을 줄인 상태 */
+  volume() {
+    return this.muted ? Number(store.settings().quietLevel) || 20 : 100;
+  }
+
   toggleMute(force) {
     this.muted = force != null ? force : !this.muted;
-    if (this.mr && this.mrReady) { if (this.muted) this.mr.mute(); else this.mr.unMute(); }
+    if (this.mr && this.mrReady) { this.mr.unMute(); this.mr.setVolume(this.volume()); }
     this.updateMute();
   }
 
   updateMute() {
     this.ui.muteBtn.classList.toggle('on', this.muted);
-    this.ui.muteIcon.textContent = this.muted ? '🔇' : '🔊';
-    this.ui.muteLabel.textContent = this.muted ? '소리 켜기' : '음소거';
+    this.ui.muteIcon.textContent = this.muted ? '🔈' : '🔊';
+    this.ui.muteLabel.textContent = this.muted ? `원래대로` : '음량 줄이기';
+    this.ui.muteBtn.title = this.muted ? `지금 음량 ${this.volume()}%` : '';
   }
 
   // ---------- 조작 ----------

@@ -9,7 +9,7 @@ import { openExternal, saveFile, readClipboard, isNative, notifyReady } from './
 import { KaraokePlayer } from './player.js';
 import { startThemeClock, refreshTheme, todaySunText } from './theme.js';
 
-export const APP_VERSION = '1.7.0';
+export const APP_VERSION = '1.8.0';
 
 const ui = { tab: 'all', query: '', artist: null };
 let player;
@@ -435,7 +435,7 @@ function openSettings() {
     },
   }, label)));
 
-  const muteRow = el('div.seg', {}, [[false, '소리 켜고 시작'], [true, '음소거로 시작']].map(([v, label]) => el('button.seg-btn', {
+  const muteRow = el('div.seg', {}, [[false, '보통 음량으로 시작'], [true, '줄인 음량으로 시작']].map(([v, label]) => el('button.seg-btn', {
     type: 'button', 'data-on': !!st.muteDefault === v ? '1' : null,
     onclick: (e) => {
       store.updateSettings({ muteDefault: v });
@@ -453,6 +453,15 @@ function openSettings() {
     },
   }, label)));
 
+  const levelRow = el('div.seg', {}, [10, 20, 30, 50].map((v) => el('button.seg-btn', {
+    type: 'button', 'data-on': (Number(st.quietLevel) || 20) === v ? '1' : null,
+    onclick: (e) => {
+      store.updateSettings({ quietLevel: v });
+      levelRow.querySelectorAll('.seg-btn').forEach((b) => b.removeAttribute('data-on'));
+      e.currentTarget.setAttribute('data-on', '1');
+    },
+  }, `${v}%`)));
+
   openModal('설정', [
     el('div.set-section', {}, '화면 (주간/야간)'),
     themeRow,
@@ -462,9 +471,12 @@ function openSettings() {
     repeatRow,
     el('div.hint', {}, '전체 반복: 재생을 시작한 목록(전체/애창곡/가수별 등)을 끝까지 재생한 뒤 처음부터 다시 재생합니다.'),
 
-    el('div.set-section', {}, '재생 시작 소리'),
+    el('div.set-section', {}, '음량 줄이기'),
+    el('div.small', {}, '버튼을 누르면 줄어드는 음량'),
+    levelRow,
+    el('div.small', {}, '재생을 시작할 때'),
     muteRow,
-    el('div.hint', {}, '재생 화면 오른쪽의 큰 🔇 버튼으로 언제든 바꿀 수 있습니다. 음소거 중에도 영상(가사)은 계속 진행됩니다.'),
+    el('div.hint', {}, '재생 화면 오른쪽의 큰 🔊 버튼으로 언제든 바꿀 수 있습니다. 음량은 휴대폰(차량) 볼륨 기준의 비율입니다.'),
 
     el('div.set-section', {}, '재생 화면 크기'),
     zoomRow,
