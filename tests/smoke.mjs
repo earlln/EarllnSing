@@ -22,24 +22,12 @@ const server = http.createServer((req, res) => {
 await new Promise((r) => server.listen(0, r));
 const base = `http://127.0.0.1:${server.address().port}/`;
 
-// 가짜 유튜브 데이터
+// 가짜 유튜브 데이터 (oEmbed)
 const VIDEOS = {
-  ORIG0000001: { title: 'IU(아이유) _ Good Day(좋은 날) MV', channel: '1theK (원더케이)' },
   TJMR0000001: { title: '[TJ노래방] 좋은날 - 아이유 / TJ Karaoke', channel: 'TJ KARAOKE' },
-  TJMR0000002: { title: '[TJ노래방] 밤편지 - 아이유 / TJ Karaoke', channel: 'TJ KARAOKE' },
-  ORIG0000002: { title: '[MV] IU(아이유) _ Through the Night(밤편지)', channel: '1theK (원더케이)' },
-  jNQXAC9IVRw: { title: 'Me at the zoo', channel: 'jawed' },
+  KYMR0000002: { title: '[KY 금영노래방] 아이유 - 밤편지 (KY.49744)', channel: 'KY Karaoke' },
+  ORIG0000003: { title: 'IU(아이유) _ Good Day(좋은 날) MV', channel: '1theK (원더케이)' },
 };
-const SEARCH_MR = [
-  { id: 'COVER000001', title: '좋은날 노래방 커버 불러봄', channel: '누군가' },
-  { id: 'KYMR0000001', title: '[KY 금영노래방] 아이유 - 좋은날 (KY.46406)', channel: 'KY Karaoke' },
-  { id: 'TJMR0000001', title: '[TJ노래방] 좋은날 - 아이유 / TJ Karaoke', channel: 'TJ KARAOKE' },
-];
-const SEARCH_ORIG = [
-  { id: 'LIVE0000002', title: '아이유 밤편지 라이브 직캠', channel: 'fan' },
-  { id: 'TJMR0000002', title: '[TJ노래방] 밤편지 - 아이유 / TJ Karaoke', channel: 'TJ KARAOKE' },
-  { id: 'ORIG0000002', title: '[MV] IU(아이유) _ Through the Night(밤편지)', channel: '1theK (원더케이)' },
-];
 
 let failures = 0;
 const check = (cond, msg) => { console.log((cond ? 'PASS ' : 'FAIL ') + msg); if (!cond) failures++; };
@@ -49,22 +37,17 @@ const page = await browser.newPage({ viewport: { width: 412, height: 860 } });
 page.on('pageerror', (e) => { console.log('PAGE ERROR', e.message); failures++; });
 page.on('console', (m) => { if (m.type() === 'error' && !/404/.test(m.text())) console.log('console.error', m.text()); });
 
-let apiCalls = [];
+let oembedCalls = 0;
 await page.route('https://www.youtube.com/iframe_api', (r) => r.fulfill({ contentType: 'text/javascript', body: fs.readFileSync(path.join(here, 'mock-youtube.js'), 'utf8') }));
-await page.route(/googleapis\.com\/youtube\/v3\//, (r) => {
-  const u = new URL(r.request().url());
-  apiCalls.push(u.pathname.split('/').pop());
+await page.route(/youtube\.com\/oembed/, (r) => {
+  oembedCalls++;
+  const id = new URL(new URL(r.request().url()).searchParams.get('url')).searchParams.get('v');
+  const v = VIDEOS[id];
   const cors = { 'access-control-allow-origin': '*' };
-  if (u.searchParams.get('key') !== 'AIzaTESTKEY') return r.fulfill({ status: 400, headers: cors, body: '{}' });
-  if (u.pathname.endsWith('/videos')) {
-    const id = u.searchParams.get('id');
-    const v = VIDEOS[id];
-    return r.fulfill({ contentType: 'application/json', headers: cors, body: JSON.stringify({ items: v ? [{ snippet: { title: v.title, channelTitle: v.channel }, contentDetails: { duration: 'PT3M40S' }, status: { embeddable: true } }] : [] }) });
-  }
-  const q = u.searchParams.get('q');
-  const list = /노래방/.test(q) ? SEARCH_MR : SEARCH_ORIG;
-  return r.fulfill({ contentType: 'application/json', headers: cors, body: JSON.stringify({ items: list.map((v) => ({ id: { videoId: v.id }, snippet: { title: v.title, channelTitle: v.channel } })) }) });
+  if (!v) return r.fulfill({ status: 404, headers: cors, body: 'Not Found' });
+  return r.fulfill({ contentType: 'application/json', headers: cors, body: JSON.stringify({ title: v.title, author_name: v.channel }) });
 });
+await page.route(/googleapis\.com/, (r) => { check(false, 'Data API 호출 없어야 함'); r.abort(); });
 await page.route(/i\.ytimg\.com/, (r) => r.fulfill({ status: 404, body: '' }));
 // 가짜 노래방 번호 검색 서비스
 const NUMS = {
@@ -76,7 +59,9 @@ await page.route(/api\.manana\.kr\/karaoke\//, (r) => {
   const m = u.pathname.match(/\/karaoke\/(song|singer)\/(.+)\.json$/);
   const kw = decodeURIComponent(m[2]);
   const brand = u.searchParams.get('brand');
-  const list = m[1] === 'song' ? (NUMS[brand][kw] || []) : [];
+  const nk = (x) => x.replace(/\s+/g, '');
+  const hit = Object.keys(NUMS[brand]).find((k) => nk(k) === nk(kw));
+  const list = m[1] === 'song' && hit ? NUMS[brand][hit] : [];
   return r.fulfill({ contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(list.map((x) => ({ brand, ...x }))) });
 });
 await page.addInitScript(() => { window.__mockDuration = 20; });
@@ -84,56 +69,71 @@ await page.addInitScript(() => { window.__mockDuration = 20; });
 await page.goto(base + 'index.html');
 check(await page.isVisible('text=아직 곡이 없습니다'), '빈 목록 안내');
 
-// 설정: API 키, 반복 기본값
+// 설정: 반복 기본값, API 키 항목 없음
 await page.click('#btn-settings');
 check((await page.locator('.seg').nth(1).locator('[data-on]').innerText()) === '전체 반복', '기본 반복: 전체 반복');
-await page.fill('input[type=password]', 'AIzaTESTKEY');
-await page.click('text=저장·확인');
-await page.waitForSelector('text=키가 정상 동작합니다');
-check(true, 'API 키 확인');
+check((await page.locator('input[type=password]').count()) === 0 && !(await page.isVisible('text=API 키')), '설정에 API 키 항목 없음');
 await page.screenshot({ path: path.join(shotDir, '1-settings.png') });
 await page.click('.modal-head .icon-btn');
 
-// 곡 추가 1: 원곡 링크 → 원곡 자리 + 노래방 영상 자동 찾기
+// 곡 추가 1: TJ 노래방 링크 → 제목/가수 → 번호 자동
 await page.click('#btn-add');
-await page.fill('.editor input[type=url]', 'https://www.youtube.com/watch?v=ORIG0000001');
+await page.fill('.editor input[type=url]', 'https://www.youtube.com/watch?v=TJMR0000001');
 await page.locator('.editor input[type=url]').dispatchEvent('change');
-await page.waitForFunction(() => document.querySelectorAll('.slot')[0].querySelector('.vtitle')?.textContent.includes('TJ'));
+await page.waitForFunction(() => document.querySelector('.editor .vtitle')?.textContent.includes('TJ'));
+await page.waitForFunction(() => document.querySelector('.editor input[placeholder="TJ 번호"]').value !== '');
 const t1 = await page.locator('.editor input[placeholder="제목"]').inputValue();
 const a1 = await page.locator('.editor input[placeholder="가수"]').inputValue();
-check(/Good Day|좋은 날/.test(t1) && /IU|아이유/.test(a1), `제목/가수 분석 (${t1} / ${a1})`);
-check((await page.locator('.slot').nth(1).locator('.vtitle').innerText()).includes('MV'), '원곡 링크는 원곡 자리로');
-check((await page.locator('.slot').nth(0).locator('.vtitle').innerText()).includes('[TJ노래방]'), '노래방 영상 자동 찾기 (TJ 우선, 커버 제외)');
-check((await page.locator('.slot').nth(0).locator('.cand').count()) === 2, '노래방 후보 목록 (커버 영상 제외)');
+check(t1 === '좋은날' && a1 === '아이유', `제목/가수 분석 (${t1} / ${a1})`);
+check((await page.locator('.editor .slot, .editor .cand, .orig-float').count()) === 0, '원곡/짝 영상 자리 없음');
+await page.waitForTimeout(300);
+check((await page.locator('.editor input[placeholder="TJ 번호"]').inputValue()) === '31341', 'TJ 번호 자동 (다른 가수 제외)');
+check((await page.locator('.editor input[placeholder="금영 번호"]').inputValue()) === '46406', '금영 번호 자동');
 await page.screenshot({ path: path.join(shotDir, '2-editor.png') });
-await page.fill('.editor input[placeholder="제목"]', '좋은날');
-await page.fill('.editor input[placeholder="가수"]', '아이유');
 await page.click('.modal-actions >> text=저장');
 await page.waitForSelector('.song-row');
 
-// 곡 추가 2: 공유로 노래방 링크 → 노래방 자리 + 원곡 자동 찾기
-await page.evaluate(() => window.singOnShared('https://youtu.be/TJMR0000002?si=xx'));
-await page.waitForFunction(() => document.querySelectorAll('.slot')[1]?.querySelector('.vtitle')?.textContent.includes('MV'));
-check((await page.locator('.slot').nth(0).locator('.vtitle').innerText()).includes('밤편지'), '공유한 노래방 링크는 노래방 자리로');
-check((await page.locator('.slot').nth(1).locator('.vtitle').innerText()).includes('Through the Night'), '원곡 자동 찾기 (라이브/노래방 제외)');
-check((await page.locator('.editor input[placeholder="제목"]').inputValue()) === '밤편지', 'TJ 제목 분석');
+// 곡 추가 2: 공유로 금영 노래방 링크 → 제목 속 KY 번호
+await page.evaluate(() => window.singOnShared('https://youtu.be/KYMR0000002?si=xx'));
+await page.waitForFunction(() => document.querySelector('.editor .vtitle')?.textContent.includes('밤편지'));
+await page.waitForTimeout(400);
+check((await page.locator('.editor input[placeholder="제목"]').inputValue()) === '밤편지', 'KY 제목 분석');
+check((await page.locator('.editor input[placeholder="금영 번호"]').inputValue()) === '49744', '금영 번호 (영상 제목에서)');
 await page.click('.modal-actions >> text=저장');
 await page.waitForTimeout(200);
-check((await page.locator('.song-row').count()) === 2, '두 곡 등록');
+
+// 곡 추가 3: 노래방 영상이 아니어도 경고 없이 그대로 추가 (영문 제목에서 번호)
+await page.click('#btn-add');
+await page.fill('.editor input[type=url]', 'https://youtu.be/ORIG0000003');
+await page.locator('.editor input[type=url]').dispatchEvent('change');
+await page.waitForFunction(() => document.querySelector('.editor .vtitle')?.textContent.includes('MV'));
+await page.waitForTimeout(400);
+check(!(await page.isVisible('text=노래방(반주) 영상이 아닌')), '노래방 영상 아니어도 경고 없음');
+await page.click('.modal-actions >> text=저장');
+await page.waitForTimeout(200);
+check((await page.locator('.song-row').count()) === 3, '세 곡 등록');
 const nums = await page.locator('.song-nums').allInnerTexts();
-check(nums[0].includes('31341') && nums[0].includes('46406'), `좋은날 번호 자동 (영문 제목에서도, 다른 가수 제외) ${nums[0].replace(/\n/g, ' ')}`);
-check(nums[1].includes('48671') && nums[1].includes('49744'), `밤편지 번호 자동 ${nums[1].replace(/\n/g, ' ')}`);
+check(nums[0].includes('31341') && nums[0].includes('46406'), `좋은날 번호 ${nums[0].replace(/\n/g, ' ')}`);
+check(nums[1].includes('48671') && nums[1].includes('49744'), `밤편지 번호 ${nums[1].replace(/\n/g, ' ')}`);
+check(nums[2].includes('31341'), `영문 제목 곡 번호 ${nums[2].replace(/\n/g, ' ')}`);
 await page.fill('#search', '4867');
 await page.waitForTimeout(250);
 check((await page.locator('.song-row').count()) === 1, '노래방 번호로 검색');
 await page.fill('#search', '');
 await page.waitForTimeout(250);
 
-// 곡 추가 3: 원곡이 아닌데 노래방이 아닌 영상을 반주로 넣으면 경고
-await page.click('#btn-add');
-await page.locator('.slot').nth(0).locator('text=링크 붙여넣기').click();
-check(true, '붙여넣기 버튼 동작(클립보드 없음)');
+// 같은 영상 다시 공유 → 이미 등록 안내
+await page.evaluate(() => { window.singOnShared('https://youtu.be/TJMR0000001'); });
+await page.waitForTimeout(200);
+check(await page.isVisible('text=이미 등록된 곡입니다'), '중복 공유 안내');
 await page.click('.modal-head .icon-btn');
+
+// 셋째 곡 삭제 (재생 테스트는 두 곡으로)
+await page.locator('.song-row').nth(2).locator('.more').click();
+await page.click('text=🗑 삭제');
+await page.click('.modal-actions >> text=삭제');
+await page.waitForTimeout(200);
+check((await page.locator('.song-row').count()) === 2, '삭제');
 
 // 초성 검색
 await page.fill('#search', 'ㅂㅍㅈ');
@@ -151,27 +151,9 @@ await page.waitForTimeout(2500);
 const P = (id) => `window.__ytPlayers.filter((x) => x.videoId === '${id}' && x.timer).pop()`;
 const st = () => page.evaluate(() => window.__ytPlayers.filter((p) => p.timer && p.node.isConnected).map((p) => ({ id: p.videoId, t: p.getCurrentTime(), muted: p.muted, state: p.state })));
 let s = await st();
-let mr = s.find((x) => x.id === 'TJMR0000001');
-let og = s.find((x) => x.id === 'ORIG0000001');
-check(mr && mr.state === 1 && !mr.muted, '노래방 영상 소리 켜고 재생 (기본: MR만)');
-check(og && og.muted && og.state === 1, '원곡은 소리 없이 함께 재생 대기');
+check(s.length === 1 && s[0].id === 'TJMR0000001' && s[0].state === 1 && !s[0].muted, '영상 하나를 소리 켜고 그대로 재생');
+check((await page.locator('.orig-float, .sync-panel').count()) === 0, '원곡 버튼/싱크 없음');
 await page.screenshot({ path: path.join(shotDir, '4-playing.png') });
-
-// 원곡 켜기: 반주 영상은 계속 재생(가사 진행), 소리만 원곡
-await page.click('.orig-float');
-await page.waitForTimeout(800);
-s = await st();
-mr = s.find((x) => x.id === 'TJMR0000001');
-og = s.find((x) => x.id === 'ORIG0000001');
-check(mr.state === 1 && mr.muted, '원곡 켜면 노래방 영상은 소리만 끄고 계속 재생');
-check(!og.muted && og.state === 1, '원곡 소리 켜짐');
-check(Math.abs(mr.t - og.t) < 0.5, `같은 위치 (반주 ${mr.t.toFixed(2)} / 원곡 ${og.t.toFixed(2)})`);
-check(await page.isVisible('.orig-badge.show'), '원곡 재생 중 표시');
-await page.screenshot({ path: path.join(shotDir, '5-original.png') });
-await page.click('.orig-float');
-await page.waitForTimeout(300);
-s = await st();
-check(!s.find((x) => x.id === 'TJMR0000001').muted && s.find((x) => x.id === 'ORIG0000001').muted, '다시 누르면 반주로');
 
 // 조작 버튼
 await page.locator('.stage').click({ position: { x: 300, y: 200 } });
@@ -184,19 +166,13 @@ const after = (await st()).find((x) => x.id === 'TJMR0000001').t;
 check(after - before > 9, `10초 앞으로 (${before.toFixed(1)} → ${after.toFixed(1)})`);
 check((await page.locator('.p-repeat').innerText()).includes('전체 반복'), '반복 상태 표시');
 
-// 싱크
-await page.click('text=⚙ 싱크');
-await page.click('.sync-panel >> text=＋0.5');
-check((await page.locator('.sp-val').innerText()) === '+0.5초', '원곡 싱크 조절');
-await page.click('.sync-panel >> text=닫기');
-
 // 곡 끝 → 전체 반복이므로 다음 곡
 await page.evaluate(`${P('TJMR0000001')}.seekTo(19.5)`);
 await page.waitForFunction(() => document.querySelector('.p-title').textContent.includes('밤편지'), null, { timeout: 5000 });
 check(true, '곡이 끝나면 다음 곡 자동 재생');
 // 마지막 곡 끝 → 처음으로
 await page.waitForTimeout(1500);
-await page.evaluate(`${P('TJMR0000002')}.seekTo(19.5)`);
+await page.evaluate(`${P('KYMR0000002')}.seekTo(19.5)`);
 await page.waitForFunction(() => document.querySelector('.p-title').textContent.includes('좋은날'), null, { timeout: 5000 });
 check(true, '전체 반복: 마지막 곡 뒤 처음 곡');
 
@@ -210,9 +186,9 @@ await page.click('.seg-btn >> text=한 곡 반복');
 await page.click('.modal-head .icon-btn');
 await page.locator('.song-row').nth(1).click();
 await page.waitForTimeout(1500);
-await page.evaluate(`${P('TJMR0000002')}.seekTo(19.5)`);
+await page.evaluate(`${P('KYMR0000002')}.seekTo(19.5)`);
 await page.waitForTimeout(1500);
-const rep = (await st()).find((x) => x.id === 'TJMR0000002');
+const rep = (await st()).find((x) => x.id === 'KYMR0000002');
 check((await page.locator('.p-title').innerText()).includes('밤편지') && rep && rep.t < 3, `한 곡 반복 (${rep && rep.t.toFixed(1)}초)`);
 await page.evaluate(() => window.singHandleBack());
 
@@ -222,8 +198,19 @@ check(counts[0] >= 1 && counts[1] >= 3, `부른 횟수 기록 (${counts})`);
 await page.reload();
 await page.waitForSelector('.song-row');
 check((await page.locator('.song-row').count()) === 2, '저장 유지');
-const backup = await page.evaluate(() => localStorage.getItem('sing.state.v1'));
-check(backup.includes('AIzaTESTKEY'), 'API 키 기기에 저장');
+// 예전 데이터(원곡·API 키 포함) 호환
+await page.evaluate(() => {
+  const st = JSON.parse(localStorage.getItem('sing.state.v1'));
+  st.settings.ytApiKey = 'AIzaOLDKEY';
+  st.songs[0].origId = 'ORIG0000003';
+  st.songs[0].origOffset = 1.5;
+  localStorage.setItem('sing.state.v1', JSON.stringify(st));
+});
+await page.reload();
+await page.waitForSelector('.song-row');
+check((await page.locator('.song-row').count()) === 2, '예전 데이터 그대로 열림');
+const exported = await page.evaluate(async () => (await import('./js/store.js')).exportJson());
+check(!exported.includes('AIzaOLDKEY') && !exported.includes('origId'), '예전 API 키·원곡 정보 정리');
 
 // 주간/야간 화면
 await page.click('#btn-settings');
@@ -247,7 +234,7 @@ for (const [iso, want, label] of [['2026-12-05T12:00:00+09:00', 'light', '낮 12
   await p2.close();
 }
 
-console.log(`API 호출: ${apiCalls.join(', ')}`);
+console.log(`oEmbed 호출: ${oembedCalls}회`);
 await browser.close();
 server.close();
 console.log(failures ? `\n${failures}개 실패` : '\n모두 통과');

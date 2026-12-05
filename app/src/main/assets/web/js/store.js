@@ -7,7 +7,6 @@ const SCHEMA = 2;
 
 export const DEFAULT_SETTINGS = {
   repeat: 'all',     // 'none' 반복 안 함, 'one' 한 곡 반복, 'all' 전체 반복
-  ytApiKey: '',      // 유튜브 Data API 키 (짝 영상 자동 찾기)
   theme: 'auto',     // 'auto' 일출·일몰에 따라, 'light' 항상 밝게, 'dark' 항상 어둡게
 };
 
@@ -45,9 +44,7 @@ function normalizeSong(s) {
     no: Number(s.no) || 0,
     title: s.title || '제목 없음',
     artist: s.artist || '',
-    mrId: s.mrId || '',                        // 노래방(반주) 영상
-    origId: s.origId || '',                    // 원곡 영상
-    origOffset: Number(s.origOffset) || 0,     // 원곡 시간 = 반주 시간 + origOffset
+    mrId: s.mrId || '',                        // 재생할 유튜브 영상 (예전 이름 그대로 유지: 백업 호환)
     tjNo: String(s.tjNo || '').replace(/\D/g, ''),   // 태진(TJ) 노래방 번호
     kyNo: String(s.kyNo || '').replace(/\D/g, ''),   // 금영 노래방 번호
     fav: !!s.fav,
@@ -107,19 +104,15 @@ export function markPlayed(id) {
 
 // ---------- 백업 ----------
 export function exportJson() {
-  // API 키는 백업 파일에 넣지 않는다
-  const { ytApiKey, ...rest } = state.settings;
-  return JSON.stringify({ app: 'earllnsing', exportedAt: new Date().toISOString(), ...state, settings: rest }, null, 2);
+  return JSON.stringify({ app: 'earllnsing', exportedAt: new Date().toISOString(), ...state }, null, 2);
 }
 
-/** 가져오기. mode='merge'면 같은 반주 영상이 없는 곡만 추가, 'replace'면 곡 목록 전체 교체 */
+/** 가져오기. mode='merge'면 같은 영상이 없는 곡만 추가, 'replace'면 곡 목록 전체 교체 */
 export function importJson(text, mode = 'merge') {
   const data = JSON.parse(text);
   if (!data || !Array.isArray(data.songs)) throw new Error('올바른 백업 파일이 아닙니다');
   if (mode === 'replace') {
-    const key = state.settings.ytApiKey;
     state = normalize(data);
-    state.settings.ytApiKey = key;
     save();
     return state.songs.length;
   }

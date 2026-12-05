@@ -1,4 +1,4 @@
-// 메인 화면: 곡 목록/검색, 곡 추가·편집(짝 영상 자동 찾기), 설정, 공유 링크 처리
+// 메인 화면: 곡 목록/검색, 곡 추가·편집(노래방 번호 자동 찾기), 설정, 공유 링크 처리
 
 import { $, el, toast, parseYouTubeId, findYouTubeUrl, parseVideoTitle, debounce } from './util.js';
 import { matches } from './hangul.js';
@@ -9,7 +9,7 @@ import { openExternal, saveFile, readClipboard, isNative, notifyReady } from './
 import { KaraokePlayer } from './player.js';
 import { startThemeClock, refreshTheme, todaySunText } from './theme.js';
 
-export const APP_VERSION = '1.3.0';
+export const APP_VERSION = '1.4.0';
 
 const ui = { tab: 'all', query: '', artist: null };
 let player;
@@ -137,10 +137,7 @@ function songRow(s, list, i) {
     el('img.thumb', { src: `https://i.ytimg.com/vi/${s.mrId}/mqdefault.jpg`, loading: 'lazy', alt: '' }),
     el('div.song-info', {}, [
       el('div.song-title', {}, s.title),
-      el('div.song-artist', {}, [
-        s.artist || '가수 미입력',
-        s.origId ? el('span.tag', {}, '🎤 원곡') : el('span.tag.dim', {}, '원곡 없음'),
-      ]),
+      el('div.song-artist', {}, s.artist || '가수 미입력'),
       el('div.song-nums', {}, [
         el('span.num.tj', {}, ['TJ ', el('b', {}, s.tjNo || '－')]),
         el('span.num.ky', {}, ['금영 ', el('b', {}, s.kyNo || '－')]),
@@ -155,9 +152,9 @@ function songMenu(s) {
   const m = openModal(s.title, [
     el('div.sheet', {}, [
       el('div.sheet-sub', {}, s.artist || '가수 미입력'),
-      sheetBtn('✏ 편집 (영상 바꾸기·원곡 넣기)', () => { m.close(); openEditor(s); }),
+      sheetBtn('✏ 편집 (영상·번호 바꾸기)', () => { m.close(); openEditor(s); }),
       sheetBtn(s.fav ? '★ 애창곡 해제' : '☆ 애창곡 등록', () => { store.updateSong(s.id, { fav: !s.fav }); m.close(); render(); }),
-      sheetBtn('🔗 노래방 영상 유튜브에서 보기', () => openExternal(`https://www.youtube.com/watch?v=${s.mrId}`)),
+      sheetBtn('🔗 유튜브 앱에서 보기', () => openExternal(`https://www.youtube.com/watch?v=${s.mrId}`)),
       sheetBtn('🗑 삭제', async () => {
         if (await confirmDialog(`"${s.title}"을(를) 삭제할까요?`, '삭제')) { store.deleteSong(s.id); m.close(); render(); toast('삭제했습니다'); }
       }, 'danger'),
@@ -178,34 +175,46 @@ let currentEditor = null;
 
 /**
  * 곡 편집 화면.
- * 링크 하나를 넣으면 노래방 영상인지 원곡인지 판단해 자리에 넣고,
- * API 키가 있으면 나머지 짝 영상을 유튜브에서 자동으로 찾는다.
+ * 유튜브 링크 하나 → 영상 제목에서 제목·가수를 뽑고 → 태진·금영 번호를 자동으로 찾는다.
  */
 function openEditor(song, preset = {}) {
   const isNew = !song;
-  const st = {
-    mr: song && song.mrId ? { id: song.mrId } : null,
-    orig: song && song.origId ? { id: song.origId } : null,
-  };
+  let video = song && song.mrId ? { id: song.mrId } : null;
   const f = {
-    link: el('input.input', { type: 'url', placeholder: '유튜브 링크 (노래방 영상 또는 원곡)' }),
+    link: el('input.input', { type: 'url', placeholder: '유튜브 링크' }),
     title: el('input.input', { placeholder: '제목', value: song ? song.title : '' }),
     artist: el('input.input', { placeholder: '가수', value: song ? song.artist : '' }),
-    origOffset: el('input.input.num', { type: 'number', step: '0.1', value: String(song ? song.origOffset || 0 : 0) }),
     tjNo: el('input.input.num', { type: 'tel', inputmode: 'numeric', placeholder: 'TJ 번호', value: song ? song.tjNo : '' }),
     kyNo: el('input.input.num', { type: 'tel', inputmode: 'numeric', placeholder: '금영 번호', value: song ? song.kyNo : '' }),
   };
+  const status = el('div.hint');
   const numStatus = el('div.hint');
-  let numTouched = { tj: false, ky: false };
+  const card = el('div.vcard');
+  const numTouched = { tj: false, ky: false };
   f.tjNo.addEventListener('input', () => { numTouched.tj = true; });
   f.kyNo.addEventListener('input', () => { numTouched.ky = true; });
+
+  async function drawVideo() {
+    const v = video;
+    card.innerHTML = '';
+    if (!v) { card.append(el('div.vcard-empty', {}, '유튜브 영상이 필요합니다')); return; }
+    const vt = el('div.vtitle', {}, v.title || '영상 정보 불러오는 중…');
+    const vc = el('div.small', {}, v.channel || '');
+    card.append(el('img.vthumb', { src: `https://i.ytimg.com/vi/${v.id}/mqdefault.jpg`, alt: '' }), el('div.vinfo', {}, [vt, vc]));
+    if (!v.title && !v.error) {
+      try { Object.assign(v, await yt.videoInfo(v.id)); } catch (e) { v.error = e.message; }
+    }
+    if (video !== v) return;
+    vt.textContent = v.title || v.error || `영상 ${v.id}`;
+    vc.textContent = v.channel || '';
+  }
 
   /** 노래방 번호 자동 찾기. manual=true면 이미 있는 번호도 덮어쓴다 */
   async function autoNumbers(manual) {
     const title = f.title.value.trim();
     const artist = f.artist.value.trim();
-    // 금영 영상 제목 속 번호
-    const fromTitle = numbersFromTitle(st.mr && st.mr.title);
+    // 노래방 영상 제목 속 번호 (예: 금영 "(KY.46406)")
+    const fromTitle = numbersFromTitle(video && video.title);
     if (fromTitle.ky && (manual || !f.kyNo.value)) f.kyNo.value = fromTitle.ky;
     if (fromTitle.tj && (manual || !f.tjNo.value)) f.tjNo.value = fromTitle.tj;
     if (!title) { if (manual) toast('제목을 먼저 입력해 주세요'); return; }
@@ -215,8 +224,7 @@ function openEditor(song, preset = {}) {
     for (const [key, input, label] of [['tj', f.tjNo, '태진'], ['ky', f.kyNo, '금영']]) {
       const best = r[key][0];
       if (best && (manual || (!input.value && !numTouched[key]))) input.value = best.no;
-      if (best) lines.push(`${label} ${best.no}: ${best.title} - ${best.singer}`);
-      else lines.push(`${label}: 못 찾음`);
+      lines.push(best ? `${label} ${best.no}: ${best.title} - ${best.singer}` : `${label}: 못 찾음`);
     }
     numStatus.textContent = lines.join(' · ') + ' (틀리면 직접 고쳐 주세요)';
   }
@@ -225,149 +233,35 @@ function openEditor(song, preset = {}) {
     const q = `${f.title.value} ${f.artist.value} ${brand} 노래방 번호`.trim();
     openExternal(`https://search.naver.com/search.naver?query=${encodeURIComponent(q)}`);
   }
-  const status = el('div.hint');
-  const slots = {
-    mr: makeSlot('mr', '🎵 노래방 영상 (반주 + 가사)', '노래방', yt.findKaraoke),
-    orig: makeSlot('orig', '🎤 원곡 영상 (가수 노래)', '', yt.findOriginal),
-  };
 
-  function makeSlot(key, label, searchSuffix, finder) {
-    const card = el('div.vcard');
-    const cands = el('div.cands');
-    const warn = el('div.warn');
-    const box = el('div.slot', {}, [
-      el('div.slot-label', {}, label),
-      card, warn,
-      el('div.row', {}, [
-        el('button.btn.sm', { type: 'button', onclick: () => autoFind(key, true) }, '🔎 자동 찾기'),
-        el('button.btn.sm', { type: 'button', onclick: () => searchOnYouTube(searchSuffix) }, '유튜브에서 직접 찾기'),
-        el('button.btn.sm', { type: 'button', onclick: () => pasteInto(key) }, '링크 붙여넣기'),
-        key === 'orig' ? el('button.btn.sm', { type: 'button', onclick: () => { st.orig = null; drawSlot('orig'); } }, '비우기') : null,
-      ]),
-      cands,
-    ]);
-    return { box, card, cands, warn, finder, searchSuffix };
-  }
-
-  async function describe(v) {
-    if (v.title) return v;
-    try { Object.assign(v, await yt.videoInfo(v.id)); } catch (e) { v.error = e.message; }
-    return v;
-  }
-
-  async function drawSlot(key) {
-    const slot = slots[key];
-    const v = st[key];
-    slot.card.innerHTML = '';
-    slot.warn.textContent = '';
-    if (!v) {
-      slot.card.append(el('div.vcard-empty', {}, key === 'mr' ? '노래방 영상이 필요합니다' : '없음 (🎤 버튼이 꺼집니다)'));
-      return;
-    }
-    slot.card.append(
-      el('img.vthumb', { src: `https://i.ytimg.com/vi/${v.id}/mqdefault.jpg`, alt: '' }),
-      el('div.vinfo', {}, [el('div.vtitle', {}, v.title || '영상 정보 불러오는 중…'), el('div.small', {}, v.channel || '')]),
-    );
-    await describe(v);
-    if (st[key] !== v) return;
-    slot.card.querySelector('.vtitle').textContent = v.title || v.error || `영상 ${v.id}`;
-    slot.card.querySelector('.small').textContent = v.channel || '';
-    if (v.embeddable === false) slot.warn.textContent = '⚠ 이 영상은 앱에서 재생할 수 없게 막혀 있습니다. 다른 영상을 골라 주세요.';
-    else if (key === 'mr' && v.title && !yt.isKaraoke(v.title, v.channel)) slot.warn.textContent = '⚠ 노래방(반주) 영상이 아닌 것 같습니다. 이대로면 처음부터 가수 노래가 나옵니다.';
-    else if (key === 'orig' && v.title && yt.isKaraoke(v.title, v.channel)) slot.warn.textContent = '⚠ 노래방 영상 같습니다. 원곡 자리에는 가수가 부른 영상을 넣어 주세요.';
-  }
-
-  function drawCandidates(key, list) {
-    const slot = slots[key];
-    slot.cands.innerHTML = '';
-    if (!list.length) return;
-    slot.cands.append(el('div.small', {}, '다른 후보 (누르면 바꿉니다)'));
-    for (const v of list.slice(0, 5)) {
-      const row = el('button.cand', {
-        type: 'button',
-        onclick: () => {
-          st[key] = { ...v };
-          drawSlot(key);
-          slot.cands.querySelectorAll('.cand').forEach((c) => c.classList.toggle('on', c === row));
-        },
-      }, [
-        el('img.cthumb', { src: `https://i.ytimg.com/vi/${v.id}/mqdefault.jpg`, alt: '' }),
-        el('div.vinfo', {}, [el('div.ctitle', {}, v.title), el('div.small', {}, v.channel)]),
-      ]);
-      if (st[key] && st[key].id === v.id) row.classList.add('on');
-      slot.cands.append(row);
-    }
-  }
-
-  async function autoFind(key, manual) {
-    if (!yt.hasApiKey()) {
-      if (manual) toast('자동 찾기를 쓰려면 설정에서 유튜브 API 키를 넣어 주세요', 3500);
-      return;
-    }
-    const title = f.title.value.trim();
-    const artist = f.artist.value.trim();
-    if (!title) { if (manual) toast('제목을 먼저 입력해 주세요'); return; }
-    const slot = slots[key];
-    slot.cands.innerHTML = '';
-    slot.cands.append(el('div.small', {}, '찾는 중…'));
-    try {
-      const list = await slot.finder(title, artist);
-      if (!list.length) {
-        slot.cands.innerHTML = '';
-        slot.cands.append(el('div.small', {}, '찾지 못했습니다. [유튜브에서 직접 찾기]를 이용해 주세요.'));
-        return;
-      }
-      if (!st[key] || manual) { st[key] = { ...list[0] }; drawSlot(key); }
-      drawCandidates(key, list);
-    } catch (e) {
-      slot.cands.innerHTML = '';
-      slot.cands.append(el('div.small', {}, '찾기 실패: ' + e.message));
-    }
-  }
-
-  function searchOnYouTube(suffix) {
-    const q = `${f.artist.value} ${f.title.value} ${suffix}`.trim();
-    if (!f.title.value.trim()) { toast('제목을 먼저 입력해 주세요'); return; }
+  function searchOnYouTube() {
+    const q = `${f.artist.value} ${f.title.value}`.trim();
+    if (!q) { toast('제목을 먼저 입력해 주세요'); return; }
     openExternal(`https://www.youtube.com/results?search_query=${encodeURIComponent(q)}`);
     toast('영상을 찾은 뒤 [공유] → [EarllnSing에 추가]를 누르면 여기에 들어갑니다', 4500);
   }
 
-  async function pasteInto(key) {
-    const t = await readClipboard();
-    const id = parseYouTubeId(findYouTubeUrl(t) || t);
-    if (!id) { toast('클립보드에 유튜브 링크가 없습니다'); return; }
-    st[key] = { id };
-    slots[key].cands.innerHTML = '';
-    drawSlot(key);
-  }
-
-  /** 링크 하나 → 노래방/원곡 자동 판단 후 자리에 넣고 짝 영상 찾기 */
+  /** 링크 → 영상 정보 → 제목/가수 → 번호 */
   async function handleLink(text) {
     const id = parseYouTubeId(findYouTubeUrl(text) || text);
     if (!id) { status.textContent = text ? '유튜브 링크를 인식할 수 없습니다' : ''; return; }
+    f.link.value = '';
+    const v = { id };
+    video = v;
     status.textContent = '영상 정보를 가져오는 중…';
-    let v = { id };
-    try { v = await yt.videoInfo(id); } catch (e) { status.textContent = '영상 정보를 가져오지 못했습니다: ' + e.message; }
-    const karaoke = v.title ? yt.isKaraoke(v.title, v.channel) : true;
-    const key = karaoke ? 'mr' : 'orig';
-    st[key] = v;
-    slots[key].cands.innerHTML = '';
+    await drawVideo();
+    if (video !== v) return;
     if (v.title) {
       const parsed = parseVideoTitle(v.title, v.channel);
-      if (!f.title.value.trim()) f.title.value = parsed.title;
-      if (!f.artist.value.trim()) f.artist.value = parsed.artist;
-      status.textContent = karaoke ? '노래방 영상으로 넣었습니다.' : '원곡 영상으로 넣었습니다.';
+      if (!f.title.value.trim() || isNew) f.title.value = parsed.title;
+      if (!f.artist.value.trim() || isNew) f.artist.value = parsed.artist;
+      status.textContent = '제목과 가수를 영상 제목에서 가져왔습니다. 다르면 고쳐 주세요.';
+    } else {
+      status.textContent = '영상 정보를 가져오지 못했습니다. 제목과 가수를 직접 입력해 주세요.';
     }
-    const dup = karaoke && store.findByMr(id);
-    if (dup && (!song || dup.id !== song.id)) status.textContent = `⚠ 이미 등록된 노래방 영상입니다: ${dup.title}`;
-    drawSlot(key);
-    f.link.value = '';
-    const other = karaoke ? 'orig' : 'mr';
+    const dup = store.findByMr(id);
+    if (dup && (!song || dup.id !== song.id)) status.textContent = `⚠ 이미 등록된 영상입니다: ${dup.title}`;
     autoNumbers(false);
-    if (!st[other]) {
-      if (yt.hasApiKey()) { status.textContent += ` ${karaoke ? '원곡' : '노래방'} 영상을 자동으로 찾는 중…`; await autoFind(other, false); status.textContent = status.textContent.replace(/ \S+ 영상을 자동으로 찾는 중…$/, ''); }
-      else status.textContent += ` ${karaoke ? '원곡' : '노래방'} 영상은 [유튜브에서 직접 찾기]로 넣어 주세요. (설정에서 API 키를 넣으면 자동으로 찾습니다)`;
-    }
   }
 
   f.link.addEventListener('change', () => handleLink(f.link.value));
@@ -377,8 +271,10 @@ function openEditor(song, preset = {}) {
   f.artist.addEventListener('change', refindNumbers);
 
   const body = [
-    el('label.lbl', {}, '유튜브 링크 넣기'),
+    el('label.lbl', {}, '유튜브 영상'),
+    card,
     el('div.row', {}, [f.link, el('button.btn.sm', { type: 'button', onclick: async () => handleLink(await readClipboard()) }, '붙여넣기')]),
+    el('div.row', {}, [el('button.btn.sm', { type: 'button', onclick: searchOnYouTube }, '유튜브에서 찾기')]),
     status,
     el('label.lbl', {}, '제목 / 가수'),
     el('div.row', {}, [f.title, el('button.icon-btn', { type: 'button', title: '제목과 가수 바꾸기', onclick: () => { const t = f.title.value; f.title.value = f.artist.value; f.artist.value = t; } }, '⇄'), f.artist]),
@@ -390,29 +286,20 @@ function openEditor(song, preset = {}) {
       el('button.btn.sm', { type: 'button', onclick: () => searchNumberWeb('금영') }, '금영 검색'),
     ]),
     numStatus,
-    slots.mr.box,
-    slots.orig.box,
-    el('details.adv', {}, [
-      el('summary', {}, '원곡 싱크 (고급)'),
-      el('div.row', {}, [el('span.lbl-inline', {}, '반주 0초일 때 원곡 위치(초)'), f.origOffset]),
-      el('div.hint', {}, '재생 화면의 ⚙ 싱크에서 들으면서 맞추는 게 편합니다.'),
-    ]),
   ];
 
   const save = async () => {
-    if (!st.mr) { toast('노래방 영상을 넣어 주세요'); return; }
+    if (!video) { toast('유튜브 영상을 넣어 주세요'); return; }
     const data = {
-      mrId: st.mr.id,
-      origId: st.orig ? st.orig.id : '',
-      title: f.title.value.trim() || st.mr.title || '제목 없음',
+      mrId: video.id,
+      title: f.title.value.trim() || video.title || '제목 없음',
       artist: f.artist.value.trim(),
-      origOffset: Number(f.origOffset.value) || 0,
       tjNo: f.tjNo.value.replace(/\D/g, ''),
       kyNo: f.kyNo.value.replace(/\D/g, ''),
     };
     if (isNew) {
       const dup = store.findByMr(data.mrId);
-      if (dup && !(await confirmDialog(`이미 등록된 노래방 영상입니다 (${dup.title}). 그래도 추가할까요?`, '추가'))) return;
+      if (dup && !(await confirmDialog(`이미 등록된 영상입니다 (${dup.title}). 그래도 추가할까요?`, '추가'))) return;
       store.addSong(data);
       toast('추가했습니다');
     } else {
@@ -434,8 +321,7 @@ function openEditor(song, preset = {}) {
   });
   currentEditor = { m, handleLink };
 
-  drawSlot('mr');
-  drawSlot('orig');
+  drawVideo();
   if (preset.link) handleLink(preset.link);
 }
 
@@ -463,7 +349,7 @@ async function checkClipboard() {
   const t = await readClipboard();
   const url = findYouTubeUrl(t);
   const id = url && parseYouTubeId(url);
-  if (!id || id === lastClipOffered || store.findByMr(id) || store.songs().some((s) => s.origId === id)) return;
+  if (!id || id === lastClipOffered || store.findByMr(id)) return;
   lastClipOffered = id;
   localStorage.setItem('sing.lastClip', id);
   const bar = $('#clip-bar');
@@ -517,21 +403,6 @@ function openSettings() {
     },
   }, label)));
 
-  const keyInput = el('input.input', { type: 'password', placeholder: 'AIza로 시작하는 키', value: st.ytApiKey || '', autocomplete: 'off' });
-  const keyStatus = el('div.hint', {}, st.ytApiKey ? '키가 저장되어 있습니다.' : '키가 없으면 자동 찾기를 쓸 수 없습니다.');
-  const saveKey = async () => {
-    const k = keyInput.value.trim();
-    store.updateSettings({ ytApiKey: k });
-    if (!k) { keyStatus.textContent = '키를 지웠습니다.'; return; }
-    keyStatus.textContent = '확인 중…';
-    try {
-      await yt.videoInfo('jNQXAC9IVRw');
-      keyStatus.textContent = '✔ 키가 정상 동작합니다.';
-    } catch (e) {
-      keyStatus.textContent = '✖ ' + e.message;
-    }
-  };
-
   const fileInput = el('input', { type: 'file', accept: 'application/json,.json,text/plain', style: { display: 'none' } });
   fileInput.addEventListener('change', async () => {
     const file = fileInput.files && fileInput.files[0];
@@ -572,23 +443,6 @@ function openSettings() {
     el('div.set-section', {}, '반복 재생'),
     repeatRow,
     el('div.hint', {}, '전체 반복: 재생을 시작한 목록(전체/애창곡/가수별 등)을 끝까지 재생한 뒤 처음부터 다시 재생합니다.'),
-
-    el('div.set-section', {}, '유튜브 API 키 (짝 영상 자동 찾기)'),
-    el('div.row', {}, [keyInput, el('button.btn.sm.primary', { type: 'button', onclick: saveKey }, '저장·확인')]),
-    keyStatus,
-    el('details.adv', {}, [
-      el('summary', {}, 'API 키 받는 방법 (무료, 약 10분)'),
-      el('ol.steps', {}, [
-        el('li', {}, '구글 클라우드 콘솔(console.cloud.google.com)에 구글 계정으로 로그인'),
-        el('li', {}, '상단의 프로젝트 선택 → [새 프로젝트] → 이름 아무거나 → 만들기'),
-        el('li', {}, '[API 및 서비스] → [라이브러리] → "YouTube Data API v3" 검색 → [사용]'),
-        el('li', {}, '[API 및 서비스] → [사용자 인증 정보] → [사용자 인증 정보 만들기] → [API 키]'),
-        el('li', {}, '만들어진 키를 눌러 [API 제한사항]에서 "YouTube Data API v3"만 선택 후 저장 (애플리케이션 제한사항은 "없음")'),
-        el('li', {}, '키를 복사해 위 칸에 붙여넣고 [저장·확인]'),
-      ]),
-      el('div.hint', {}, '무료 사용량으로 하루 약 50곡 정도 자동 찾기가 됩니다. 결제 정보는 넣지 않아도 됩니다. 키는 이 휴대폰에만 저장되고 백업 파일에는 들어가지 않습니다.'),
-      el('button.btn.sm', { type: 'button', onclick: () => openExternal('https://console.cloud.google.com/apis/library/youtube.googleapis.com') }, '구글 클라우드 콘솔 열기'),
-    ]),
 
     el('div.set-section', {}, '노래방 번호'),
     el('div.hint', {}, '번호가 비어 있는 곡의 태진·금영 번호를 한꺼번에 찾습니다. (비공식 번호 검색 서비스 사용)'),
