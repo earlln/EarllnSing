@@ -22,6 +22,7 @@
       host.replaceWith(this.node);
       players.push(this);
       setTimeout(() => {
+        if (String(this.videoId).startsWith('ERR')) { opts.events.onError && opts.events.onError({ data: 150 }); return; }
         opts.events.onReady && opts.events.onReady({ target: this });
         if (opts.playerVars && opts.playerVars.autoplay) this.playVideo();
       }, 100);

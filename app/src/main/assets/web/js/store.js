@@ -1,28 +1,20 @@
-// 데이터 저장소: 곡 목록, 예약, 설정. 모두 기기(WebView localStorage)에만 저장된다.
+// 데이터 저장소: 곡 목록과 설정. 모두 기기(WebView localStorage)에만 저장된다.
 
 import { uid } from './util.js';
 
 const KEY = 'sing.state.v1';
-const SCHEMA = 1;
+const SCHEMA = 2;
 
 export const DEFAULT_SETTINGS = {
-  showScore: true,          // 곡이 끝나면 점수 화면 표시 (재미용)
-  originalMode: 'mix',      // 'mix' = 반주+원곡 같이, 'solo' = 원곡만
-  originalVolume: 100,
-  mrVolume: 100,
-  autoNext: true,           // 예약곡 자동 시작
-  autoHideControls: true,
-  viewMode: 'both',         // 'both' 영상+가사, 'lyrics' 가사만, 'video' 영상만
-  lyricColor: '#22d3ee',
-  interludeMinGap: 7,       // 간주 점프로 인식할 최소 공백(초)
+  repeat: 'all',     // 'none' 반복 안 함, 'one' 한 곡 반복, 'all' 전체 반복
+  ytApiKey: '',      // 유튜브 Data API 키 (짝 영상 자동 찾기)
 };
 
 function emptyState() {
-  return { schema: SCHEMA, songs: [], queue: [], nextNo: 1001, settings: { ...DEFAULT_SETTINGS } };
+  return { schema: SCHEMA, songs: [], nextNo: 1001, settings: { ...DEFAULT_SETTINGS } };
 }
 
 let state = load();
-const listeners = new Set();
 
 function load() {
   try {
@@ -37,11 +29,12 @@ function load() {
 
 function normalize(s) {
   const base = emptyState();
-  const out = { ...base, ...s, settings: { ...DEFAULT_SETTINGS, ...(s.settings || {}) } };
-  out.songs = (out.songs || []).map(normalizeSong);
-  const ids = new Set(out.songs.map((x) => x.id));
-  out.queue = (out.queue || []).filter((q) => ids.has(q.songId));
-  out.nextNo = Math.max(out.nextNo || 1001, ...out.songs.map((x) => x.no + 1), 1001);
+  const settings = { ...DEFAULT_SETTINGS };
+  for (const k of Object.keys(DEFAULT_SETTINGS)) {
+    if (s.settings && s.settings[k] != null) settings[k] = s.settings[k];
+  }
+  const out = { schema: SCHEMA, songs: (s.songs || []).map(normalizeSong), nextNo: s.nextNo || base.nextNo, settings };
+  out.nextNo = Math.max(out.nextNo, ...out.songs.map((x) => x.no + 1), 1001);
   return out;
 }
 
@@ -51,18 +44,13 @@ function normalizeSong(s) {
     no: Number(s.no) || 0,
     title: s.title || '제목 없음',
     artist: s.artist || '',
-    mrId: s.mrId || '',
-    origId: s.origId || '',
-    origOffset: Number(s.origOffset) || 0,   // 원곡 시간 = 반주 시간 + origOffset
-    lyrics: s.lyrics || '',
-    lyricsOffset: Number(s.lyricsOffset) || 0, // 가사 미세 조정(초)
-    lyricsFromOrig: !!s.lyricsFromOrig,          // 가사 타이밍이 원곡 기준이면 원곡 싱크(origOffset)를 함께 적용
-    tempo: Number(s.tempo) || 1,
+    mrId: s.mrId || '',                        // 노래방(반주) 영상
+    origId: s.origId || '',                    // 원곡 영상
+    origOffset: Number(s.origOffset) || 0,     // 원곡 시간 = 반주 시간 + origOffset
     fav: !!s.fav,
     playCount: Number(s.playCount) || 0,
     lastPlayed: Number(s.lastPlayed) || 0,
     addedAt: Number(s.addedAt) || Date.now(),
-    memo: s.memo || '',
   };
 }
 
@@ -72,11 +60,8 @@ function save() {
   } catch (e) {
     console.error('save failed', e);
   }
-  listeners.forEach((fn) => fn(state));
 }
 
-export function subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); }
-export const getState = () => state;
 export const settings = () => state.settings;
 
 export function updateSettings(patch) {
@@ -87,7 +72,6 @@ export function updateSettings(patch) {
 // ---------- 곡 ----------
 export const songs = () => state.songs;
 export const getSong = (id) => state.songs.find((s) => s.id === id) || null;
-export const getSongByNo = (no) => state.songs.find((s) => s.no === Number(no)) || null;
 export const findByMr = (mrId) => state.songs.find((s) => s.mrId === mrId) || null;
 
 export function addSong(data) {
@@ -107,7 +91,6 @@ export function updateSong(id, patch) {
 
 export function deleteSong(id) {
   state.songs = state.songs.filter((s) => s.id !== id);
-  state.queue = state.queue.filter((q) => q.songId !== id);
   save();
 }
 
@@ -119,59 +102,28 @@ export function markPlayed(id) {
   save();
 }
 
-// ---------- 예약 ----------
-export const queue = () => state.queue;
-
-export function reserve(songId, priority = false) {
-  const item = { qid: uid(), songId };
-  if (priority) state.queue.unshift(item);
-  else state.queue.push(item);
-  save();
-  return item;
-}
-
-export function cancelReservation(qid) {
-  state.queue = state.queue.filter((q) => q.qid !== qid);
-  save();
-}
-
-export function moveReservation(qid, delta) {
-  const i = state.queue.findIndex((q) => q.qid === qid);
-  const j = i + delta;
-  if (i < 0 || j < 0 || j >= state.queue.length) return;
-  const [it] = state.queue.splice(i, 1);
-  state.queue.splice(j, 0, it);
-  save();
-}
-
-export function clearQueue() { state.queue = []; save(); }
-
-/** 예약 맨 앞 곡을 꺼낸다 */
-export function shiftQueue() {
-  const it = state.queue.shift();
-  save();
-  return it ? getSong(it.songId) : null;
-}
-
 // ---------- 백업 ----------
 export function exportJson() {
-  return JSON.stringify({ app: 'sing-karaoke', exportedAt: new Date().toISOString(), ...state }, null, 2);
+  // API 키는 백업 파일에 넣지 않는다
+  const { ytApiKey, ...rest } = state.settings;
+  return JSON.stringify({ app: 'earllnsing', exportedAt: new Date().toISOString(), ...state, settings: rest }, null, 2);
 }
 
-/** 가져오기. mode='merge'면 기존 곡에 없는 곡(반주 영상 기준)만 추가, 'replace'면 전체 교체 */
+/** 가져오기. mode='merge'면 같은 반주 영상이 없는 곡만 추가, 'replace'면 곡 목록 전체 교체 */
 export function importJson(text, mode = 'merge') {
   const data = JSON.parse(text);
   if (!data || !Array.isArray(data.songs)) throw new Error('올바른 백업 파일이 아닙니다');
   if (mode === 'replace') {
+    const key = state.settings.ytApiKey;
     state = normalize(data);
+    state.settings.ytApiKey = key;
     save();
     return state.songs.length;
   }
   let added = 0;
   for (const raw of data.songs) {
     if (raw.mrId && findByMr(raw.mrId)) continue;
-    const s = normalizeSong({ ...raw, id: uid(), no: state.nextNo++ });
-    state.songs.push(s);
+    state.songs.push(normalizeSong({ ...raw, id: uid(), no: state.nextNo++ }));
     added++;
   }
   save();

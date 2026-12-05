@@ -1,20 +1,15 @@
-// 메인 화면: 곡 목록/검색, 번호 입력, 예약, 곡 추가·편집, 설정, 공유 링크 처리
+// 메인 화면: 곡 목록/검색, 곡 추가·편집(짝 영상 자동 찾기), 설정, 공유 링크 처리
 
-import { $, el, toast, fmtTime, parseYouTubeId, findYouTubeUrl, parseVideoTitle, debounce } from './util.js';
+import { $, el, toast, parseYouTubeId, findYouTubeUrl, parseVideoTitle, debounce } from './util.js';
 import { matches } from './hangul.js';
 import * as store from './store.js';
-import { hasTimestamps, plainLines } from './lrc.js';
-import { httpGetJson, openExternal, saveFile, readClipboard, isNative, notifyReady } from './bridge.js';
+import * as yt from './youtube.js';
+import { openExternal, saveFile, readClipboard, isNative, notifyReady } from './bridge.js';
 import { KaraokePlayer } from './player.js';
 
-export const APP_VERSION = '1.0.2';
+export const APP_VERSION = '1.1.0';
 
-const ui = {
-  tab: 'all',
-  query: '',
-  artist: null,
-};
-
+const ui = { tab: 'all', query: '', artist: null };
 let player;
 
 // ---------- 모달 ----------
@@ -24,14 +19,14 @@ function openModal(title, body, { actions = [], className = '', onClose } = {}) 
   const box = el(`div.modal${className ? '.' + className : ''}`, { onclick: (e) => e.stopPropagation() }, [
     el('div.modal-head', {}, [
       el('div.modal-title', {}, title),
-      el('button.icon-btn', { type: 'button', onclick: () => closeModal(), 'aria-label': '닫기' }, '✕'),
+      el('button.icon-btn', { type: 'button', onclick: () => closeModal(entry), 'aria-label': '닫기' }, '✕'),
     ]),
     el('div.modal-body', {}, body),
     actions.length ? el('div.modal-actions', {}, actions) : null,
   ]);
-  const backdrop = el('div.backdrop', { onclick: () => closeModal() }, [box]);
-  document.body.append(backdrop);
+  const backdrop = el('div.backdrop', { onclick: () => closeModal(entry) }, [box]);
   const entry = { backdrop, onClose };
+  document.body.append(backdrop);
   modalStack.push(entry);
   requestAnimationFrame(() => backdrop.classList.add('show'));
   return { close: () => closeModal(entry), box };
@@ -74,45 +69,40 @@ function chooseDialog(message, options) {
 }
 
 // ---------- 곡 목록 ----------
-function filteredSongs() {
+function visibleSongs() {
   let list = store.songs().slice();
   const q = ui.query.trim();
-  if (q) {
-    list = list.filter((s) => String(s.no).startsWith(q) || matches(s.title, q) || matches(s.artist, q));
-  }
+  if (q) list = list.filter((s) => String(s.no).startsWith(q) || matches(s.title, q) || matches(s.artist, q));
   switch (ui.tab) {
-    case 'fav': list = list.filter((s) => s.fav).sort((a, b) => a.no - b.no); break;
-    case 'recent': list = list.filter((s) => s.lastPlayed).sort((a, b) => b.lastPlayed - a.lastPlayed).slice(0, 50); break;
-    case 'popular': list = list.filter((s) => s.playCount).sort((a, b) => b.playCount - a.playCount || a.no - b.no).slice(0, 50); break;
-    case 'new': list = list.sort((a, b) => b.addedAt - a.addedAt).slice(0, 50); break;
+    case 'fav': return list.filter((s) => s.fav).sort((a, b) => a.no - b.no);
+    case 'recent': return list.filter((s) => s.lastPlayed).sort((a, b) => b.lastPlayed - a.lastPlayed).slice(0, 50);
     case 'artist':
-      if (ui.artist != null) list = list.filter((s) => (s.artist || '(가수 미입력)') === ui.artist).sort((a, b) => a.title.localeCompare(b.title, 'ko'));
-      break;
-    default: list.sort((a, b) => a.no - b.no);
+      return ui.artist == null ? list : list.filter((s) => (s.artist || '(가수 미입력)') === ui.artist).sort((a, b) => a.title.localeCompare(b.title, 'ko'));
+    default: return list.sort((a, b) => a.no - b.no);
   }
-  return list;
 }
 
 function render() {
   const listEl = $('#song-list');
   listEl.innerHTML = '';
   document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t.dataset.tab === ui.tab));
+  const playAll = $('#play-all');
 
   if (!store.songs().length) {
     listEl.append(el('div.empty', {}, [
       el('div.empty-icon', {}, '🎤'),
       el('h2', {}, '아직 곡이 없습니다'),
-      el('p', {}, '유튜브 앱에서 노래방(MR) 영상을 열고 [공유] → [EarllnSing]을 누르거나,'),
-      el('p', {}, '아래 버튼으로 유튜브 링크를 붙여넣어 곡을 추가하세요.'),
+      el('p', {}, '유튜브 앱에서 노래를 열고 [공유] → [EarllnSing에 추가]를 누르거나,'),
+      el('p', {}, '아래 버튼으로 유튜브 링크를 붙여넣으세요.'),
       el('button.btn.primary', { type: 'button', onclick: () => openEditor(null) }, '＋ 곡 추가'),
     ]));
-    renderBottom();
+    playAll.disabled = true;
     return;
   }
 
   if (ui.tab === 'artist' && ui.artist == null) {
     const groups = new Map();
-    for (const s of filteredSongs()) {
+    for (const s of visibleSongs()) {
       const a = s.artist || '(가수 미입력)';
       groups.set(a, (groups.get(a) || 0) + 1);
     }
@@ -123,52 +113,45 @@ function render() {
         el('span.artist-name', {}, name), el('span.artist-count', {}, `${groups.get(name)}곡 ›`),
       ]));
     }
-    renderBottom();
+    playAll.disabled = true;
     return;
   }
 
-  if (ui.tab === 'artist' && ui.artist != null) {
+  if (ui.tab === 'artist') {
     listEl.append(el('div.artist-head', {}, [
       el('button.btn.sm', { type: 'button', onclick: () => { ui.artist = null; render(); } }, '‹ 가수 목록'),
       el('h3', {}, ui.artist),
     ]));
   }
 
-  const list = filteredSongs();
-  if (!list.length) listEl.append(el('div.empty-small', {}, ui.tab === 'fav' ? '애창곡이 없습니다. 곡의 ☆를 눌러 추가하세요.' : '검색 결과가 없습니다'));
-  for (const s of list) listEl.append(songRow(s));
-  renderBottom();
+  const list = visibleSongs();
+  if (!list.length) listEl.append(el('div.empty-small', {}, ui.tab === 'fav' ? '애창곡이 없습니다. 곡의 ☆를 눌러 추가하세요.' : '곡이 없습니다'));
+  list.forEach((s, i) => listEl.append(songRow(s, list, i)));
+  playAll.disabled = !list.length;
 }
 
-function songRow(s) {
-  const queued = store.queue().filter((q) => q.songId === s.id).length;
-  return el('div.song-row', { onclick: () => songActions(s) }, [
-    el('div.song-no', {}, String(s.no)),
+function songRow(s, list, i) {
+  return el('div.song-row', { onclick: () => play(list, i) }, [
     el('img.thumb', { src: `https://i.ytimg.com/vi/${s.mrId}/mqdefault.jpg`, loading: 'lazy', alt: '' }),
     el('div.song-info', {}, [
       el('div.song-title', {}, s.title),
       el('div.song-artist', {}, [
         s.artist || '가수 미입력',
-        s.origId ? el('span.tag', {}, '원곡') : null,
-        hasTimestamps(s.lyrics) ? el('span.tag', {}, '가사') : (s.lyrics ? el('span.tag.dim', {}, '가사(타이밍 없음)') : null),
-        queued ? el('span.tag.hot', {}, `예약 ${queued}`) : null,
+        s.origId ? el('span.tag', {}, '🎤 원곡') : el('span.tag.dim', {}, '원곡 없음'),
       ]),
     ]),
     el('button.star', { type: 'button', onclick: (e) => { e.stopPropagation(); store.updateSong(s.id, { fav: !s.fav }); render(); } }, s.fav ? '★' : '☆'),
-    el('button.btn.sm.primary', { type: 'button', onclick: (e) => { e.stopPropagation(); reserve(s, false); } }, '예약'),
+    el('button.more', { type: 'button', onclick: (e) => { e.stopPropagation(); songMenu(s); } }, '⋯'),
   ]);
 }
 
-function songActions(s) {
-  const m = openModal(`${s.no}  ${s.title}`, [
+function songMenu(s) {
+  const m = openModal(s.title, [
     el('div.sheet', {}, [
       el('div.sheet-sub', {}, s.artist || '가수 미입력'),
-      sheetBtn('▶ 바로 부르기', () => { m.close(); startSong(s); }),
-      sheetBtn('＋ 예약', () => { m.close(); reserve(s, false); }),
-      sheetBtn('⤒ 우선 예약 (맨 앞에)', () => { m.close(); reserve(s, true); }),
+      sheetBtn('✏ 편집 (영상 바꾸기·원곡 넣기)', () => { m.close(); openEditor(s); }),
       sheetBtn(s.fav ? '★ 애창곡 해제' : '☆ 애창곡 등록', () => { store.updateSong(s.id, { fav: !s.fav }); m.close(); render(); }),
-      sheetBtn('✏ 편집 (원곡·가사·제목)', () => { m.close(); openEditor(s); }),
-      sheetBtn('🔗 유튜브에서 보기', () => openExternal(`https://www.youtube.com/watch?v=${s.mrId}`)),
+      sheetBtn('🔗 노래방 영상 유튜브에서 보기', () => openExternal(`https://www.youtube.com/watch?v=${s.mrId}`)),
       sheetBtn('🗑 삭제', async () => {
         if (await confirmDialog(`"${s.title}"을(를) 삭제할까요?`, '삭제')) { store.deleteSong(s.id); m.close(); render(); toast('삭제했습니다'); }
       }, 'danger'),
@@ -179,264 +162,206 @@ function songActions(s) {
 
 const sheetBtn = (label, fn, cls = '') => el(`button.sheet-btn${cls ? '.' + cls : ''}`, { type: 'button', onclick: fn }, label);
 
-function renderBottom() {
-  const q = store.queue();
-  $('#queue-count').textContent = q.length ? String(q.length) : '';
-  $('#queue-count').classList.toggle('hidden', !q.length);
-  const startBtn = $('#start-btn');
-  startBtn.disabled = !q.length;
-  startBtn.textContent = q.length ? `▶ 시작 (예약 ${q.length}곡)` : '▶ 시작';
-  if (player && player.isOpen()) player.renderNext();
-}
-
-// ---------- 예약/재생 ----------
-function reserve(song, priority) {
-  store.reserve(song.id, priority);
-  toast(`${priority ? '우선 예약' : '예약'}: ${song.no} ${song.title}`);
-  render();
-}
-
-function startSong(song) {
-  closeAllModals();
-  player.open(song);
-}
-
-function startFromQueue() {
-  const s = store.shiftQueue();
-  if (s) startSong(s);
-  render();
-}
-
-function closeAllModals() {
+function play(list, index) {
   while (modalStack.length) closeModal();
-}
-
-function onSongFinished({ cancelled }) {
-  const s = store.settings();
-  if (s.autoNext && store.queue().length) {
-    const next = store.shiftQueue();
-    render();
-    toast(`다음 곡: ${next.no} ${next.title}`);
-    player.open(next);
-    return;
-  }
-  if (!cancelled) player.close();
-  render();
-}
-
-// ---------- 번호 입력 (리모콘 키패드) ----------
-function openKeypad() {
-  let num = '';
-  const display = el('div.kp-display', {}, '');
-  const match = el('div.kp-match', {}, '곡 번호를 입력하세요');
-  const update = () => {
-    display.textContent = num || '____';
-    const s = num ? store.getSongByNo(num) : null;
-    match.textContent = s ? `${s.title} - ${s.artist || ''}` : num ? '없는 번호입니다' : '곡 번호를 입력하세요';
-    match.classList.toggle('found', !!s);
-  };
-  const press = (d) => { if (num.length < 6) num += d; update(); };
-  const keys = el('div.kp-grid', {}, [
-    ...'123456789'.split('').map((d) => el('button.kp', { type: 'button', onclick: () => press(d) }, d)),
-    el('button.kp.fn', { type: 'button', onclick: () => { num = ''; update(); } }, 'C'),
-    el('button.kp', { type: 'button', onclick: () => press('0') }, '0'),
-    el('button.kp.fn', { type: 'button', onclick: () => { num = num.slice(0, -1); update(); } }, '←'),
-  ]);
-  const act = (priority, now) => () => {
-    const s = store.getSongByNo(num);
-    if (!s) { toast('없는 번호입니다'); return; }
-    if (now) { m.close(); startSong(s); return; }
-    reserve(s, priority);
-    num = '';
-    update();
-  };
-  const m = openModal('번호 예약', [display, match, keys], {
-    className: 'keypad',
-    actions: [
-      el('button.btn', { type: 'button', onclick: act(true, false) }, '우선예약'),
-      el('button.btn.primary', { type: 'button', onclick: act(false, false) }, '예약'),
-      player.isOpen() ? null : el('button.btn.accent', { type: 'button', onclick: act(false, true) }, '바로 시작'),
-    ].filter(Boolean),
-  });
-  update();
-}
-
-// ---------- 예약 목록 ----------
-function openQueue() {
-  const body = el('div.queue-list');
-  const m = openModal('예약 목록', [body], {
-    actions: [
-      el('button.btn', { type: 'button', onclick: async () => { if (store.queue().length && await confirmDialog('예약을 모두 취소할까요?', '모두 취소')) { store.clearQueue(); draw(); render(); } } }, '모두 취소'),
-      player.isOpen() ? null : el('button.btn.primary', { type: 'button', onclick: () => { m.close(); startFromQueue(); } }, '▶ 시작'),
-    ].filter(Boolean),
-  });
-  function draw() {
-    body.innerHTML = '';
-    const q = store.queue();
-    if (!q.length) { body.append(el('div.empty-small', {}, '예약된 곡이 없습니다')); return; }
-    q.forEach((item, i) => {
-      const s = store.getSong(item.songId);
-      if (!s) return;
-      body.append(el('div.q-row', {}, [
-        el('span.q-idx', {}, String(i + 1)),
-        el('div.q-info', {}, [el('div.song-title', {}, `${s.no}  ${s.title}`), el('div.song-artist', {}, s.artist || '')]),
-        el('button.icon-btn', { type: 'button', onclick: () => { store.moveReservation(item.qid, -1); draw(); render(); }, disabled: i === 0 }, '▲'),
-        el('button.icon-btn', { type: 'button', onclick: () => { store.moveReservation(item.qid, 1); draw(); render(); }, disabled: i === q.length - 1 }, '▼'),
-        el('button.icon-btn.danger', { type: 'button', onclick: () => { store.cancelReservation(item.qid); draw(); render(); } }, '✕'),
-      ]));
-    });
-  }
-  draw();
+  player.playList(list.map((s) => s.id), index);
 }
 
 // ---------- 곡 추가/편집 ----------
-async function fetchVideoInfo(id) {
-  const url = `https://www.youtube.com/oembed?format=json&url=${encodeURIComponent('https://www.youtube.com/watch?v=' + id)}`;
-  return httpGetJson(url); // { title, author_name, ... }
-}
+let currentEditor = null;
 
+/**
+ * 곡 편집 화면.
+ * 링크 하나를 넣으면 노래방 영상인지 원곡인지 판단해 자리에 넣고,
+ * API 키가 있으면 나머지 짝 영상을 유튜브에서 자동으로 찾는다.
+ */
 function openEditor(song, preset = {}) {
   const isNew = !song;
-  const s = song || { title: '', artist: '', mrId: '', origId: '', origOffset: 0, lyrics: '', lyricsOffset: 0, lyricsFromOrig: false, memo: '' };
+  const st = {
+    mr: song && song.mrId ? { id: song.mrId } : null,
+    orig: song && song.origId ? { id: song.origId } : null,
+  };
   const f = {
-    mr: el('input.input', { type: 'url', placeholder: '반주(MR) 유튜브 링크', value: s.mrId ? `https://youtu.be/${s.mrId}` : '' }),
-    title: el('input.input', { placeholder: '제목', value: s.title }),
-    artist: el('input.input', { placeholder: '가수', value: s.artist }),
-    orig: el('input.input', { type: 'url', placeholder: '원곡(가수 노래) 유튜브 링크 (선택)', value: s.origId ? `https://youtu.be/${s.origId}` : '' }),
-    origOffset: el('input.input.num', { type: 'number', step: '0.1', value: String(s.origOffset || 0) }),
-    lyrics: el('textarea.input.lyrics-input', { rows: '8', placeholder: '가사 (LRC 형식 [00:12.34]가사 또는 일반 가사)\n[가사 자동 찾기]를 누르면 인터넷에서 시간 정보가 있는 가사를 찾아 줍니다.' }),
-    memo: el('input.input', { placeholder: '메모 (예: 키 낮춰서 부르기)', value: s.memo || '' }),
+    link: el('input.input', { type: 'url', placeholder: '유튜브 링크 (노래방 영상 또는 원곡)' }),
+    title: el('input.input', { placeholder: '제목', value: song ? song.title : '' }),
+    artist: el('input.input', { placeholder: '가수', value: song ? song.artist : '' }),
+    origOffset: el('input.input.num', { type: 'number', step: '0.1', value: String(song ? song.origOffset || 0 : 0) }),
   };
-  f.lyrics.value = s.lyrics || '';
-  let lyricsFromOrig = !!s.lyricsFromOrig;
-  const info = el('div.hint');
-  const lyrInfo = el('div.hint');
-  const updateLyrInfo = () => {
-    const txt = f.lyrics.value;
-    if (!txt.trim()) lyrInfo.textContent = '가사가 없으면 영상 속 가사(노래방 영상 자막)를 보면서 부르시면 됩니다.';
-    else if (hasTimestamps(txt)) lyrInfo.textContent = lyricsFromOrig ? '✔ 시간 정보 있음 (원곡 기준 — 원곡 싱크를 맞추면 가사도 함께 맞춰집니다)' : '✔ 시간 정보 있음';
-    else lyrInfo.textContent = `시간 정보가 없는 가사 ${plainLines(txt).length}줄 — 재생 화면 ⚙싱크 → [가사 탭 싱크]로 타이밍을 넣을 수 있습니다.`;
+  const status = el('div.hint');
+  const slots = {
+    mr: makeSlot('mr', '🎵 노래방 영상 (반주 + 가사)', '노래방', yt.findKaraoke),
+    orig: makeSlot('orig', '🎤 원곡 영상 (가수 노래)', '', yt.findOriginal),
   };
-  f.lyrics.addEventListener('input', () => { lyricsFromOrig = false; updateLyrInfo(); });
-  updateLyrInfo();
 
-  async function onMrChange() {
-    const id = parseYouTubeId(f.mr.value);
-    if (!id) { info.textContent = f.mr.value ? '유튜브 링크를 인식할 수 없습니다' : ''; return; }
-    const dup = store.findByMr(id);
-    if (dup && (!song || dup.id !== song.id)) info.textContent = `⚠ 이미 ${dup.no}번 "${dup.title}"으로 등록된 영상입니다`;
-    else info.textContent = '영상 정보를 가져오는 중…';
-    try {
-      const v = await fetchVideoInfo(id);
-      const parsed = parseVideoTitle(v.title, v.author_name);
-      if (!f.title.value.trim()) f.title.value = parsed.title;
-      if (!f.artist.value.trim()) f.artist.value = parsed.artist;
-      if (!dup || (song && dup.id === song.id)) info.textContent = `영상: ${v.title}`;
-    } catch (e) {
-      if (!dup) info.textContent = '영상 제목을 가져오지 못했습니다. 제목/가수를 직접 입력해 주세요.';
+  function makeSlot(key, label, searchSuffix, finder) {
+    const card = el('div.vcard');
+    const cands = el('div.cands');
+    const warn = el('div.warn');
+    const box = el('div.slot', {}, [
+      el('div.slot-label', {}, label),
+      card, warn,
+      el('div.row', {}, [
+        el('button.btn.sm', { type: 'button', onclick: () => autoFind(key, true) }, '🔎 자동 찾기'),
+        el('button.btn.sm', { type: 'button', onclick: () => searchOnYouTube(searchSuffix) }, '유튜브에서 직접 찾기'),
+        el('button.btn.sm', { type: 'button', onclick: () => pasteInto(key) }, '링크 붙여넣기'),
+        key === 'orig' ? el('button.btn.sm', { type: 'button', onclick: () => { st.orig = null; drawSlot('orig'); } }, '비우기') : null,
+      ]),
+      cands,
+    ]);
+    return { box, card, cands, warn, finder, searchSuffix };
+  }
+
+  async function describe(v) {
+    if (v.title) return v;
+    try { Object.assign(v, await yt.videoInfo(v.id)); } catch (e) { v.error = e.message; }
+    return v;
+  }
+
+  async function drawSlot(key) {
+    const slot = slots[key];
+    const v = st[key];
+    slot.card.innerHTML = '';
+    slot.warn.textContent = '';
+    if (!v) {
+      slot.card.append(el('div.vcard-empty', {}, key === 'mr' ? '노래방 영상이 필요합니다' : '없음 (🎤 버튼이 꺼집니다)'));
+      return;
+    }
+    slot.card.append(
+      el('img.vthumb', { src: `https://i.ytimg.com/vi/${v.id}/mqdefault.jpg`, alt: '' }),
+      el('div.vinfo', {}, [el('div.vtitle', {}, v.title || '영상 정보 불러오는 중…'), el('div.small', {}, v.channel || '')]),
+    );
+    await describe(v);
+    if (st[key] !== v) return;
+    slot.card.querySelector('.vtitle').textContent = v.title || v.error || `영상 ${v.id}`;
+    slot.card.querySelector('.small').textContent = v.channel || '';
+    if (v.embeddable === false) slot.warn.textContent = '⚠ 이 영상은 앱에서 재생할 수 없게 막혀 있습니다. 다른 영상을 골라 주세요.';
+    else if (key === 'mr' && v.title && !yt.isKaraoke(v.title, v.channel)) slot.warn.textContent = '⚠ 노래방(반주) 영상이 아닌 것 같습니다. 이대로면 처음부터 가수 노래가 나옵니다.';
+    else if (key === 'orig' && v.title && yt.isKaraoke(v.title, v.channel)) slot.warn.textContent = '⚠ 노래방 영상 같습니다. 원곡 자리에는 가수가 부른 영상을 넣어 주세요.';
+  }
+
+  function drawCandidates(key, list) {
+    const slot = slots[key];
+    slot.cands.innerHTML = '';
+    if (!list.length) return;
+    slot.cands.append(el('div.small', {}, '다른 후보 (누르면 바꿉니다)'));
+    for (const v of list.slice(0, 5)) {
+      const row = el('button.cand', {
+        type: 'button',
+        onclick: () => {
+          st[key] = { ...v };
+          drawSlot(key);
+          slot.cands.querySelectorAll('.cand').forEach((c) => c.classList.toggle('on', c === row));
+        },
+      }, [
+        el('img.cthumb', { src: `https://i.ytimg.com/vi/${v.id}/mqdefault.jpg`, alt: '' }),
+        el('div.vinfo', {}, [el('div.ctitle', {}, v.title), el('div.small', {}, v.channel)]),
+      ]);
+      if (st[key] && st[key].id === v.id) row.classList.add('on');
+      slot.cands.append(row);
     }
   }
-  f.mr.addEventListener('change', onMrChange);
 
-  const pasteBtn = (input, after) => el('button.btn.sm', {
-    type: 'button',
-    onclick: async () => {
-      const t = await readClipboard();
-      const url = findYouTubeUrl(t) || t;
-      if (!parseYouTubeId(url)) { toast('클립보드에 유튜브 링크가 없습니다'); return; }
-      input.value = url.trim();
-      after && after();
-    },
-  }, '붙여넣기');
+  async function autoFind(key, manual) {
+    if (!yt.hasApiKey()) {
+      if (manual) toast('자동 찾기를 쓰려면 설정에서 유튜브 API 키를 넣어 주세요', 3500);
+      return;
+    }
+    const title = f.title.value.trim();
+    const artist = f.artist.value.trim();
+    if (!title) { if (manual) toast('제목을 먼저 입력해 주세요'); return; }
+    const slot = slots[key];
+    slot.cands.innerHTML = '';
+    slot.cands.append(el('div.small', {}, '찾는 중…'));
+    try {
+      const list = await slot.finder(title, artist);
+      if (!list.length) {
+        slot.cands.innerHTML = '';
+        slot.cands.append(el('div.small', {}, '찾지 못했습니다. [유튜브에서 직접 찾기]를 이용해 주세요.'));
+        return;
+      }
+      if (!st[key] || manual) { st[key] = { ...list[0] }; drawSlot(key); }
+      drawCandidates(key, list);
+    } catch (e) {
+      slot.cands.innerHTML = '';
+      slot.cands.append(el('div.small', {}, '찾기 실패: ' + e.message));
+    }
+  }
 
-  const searchYouTube = (suffix) => {
+  function searchOnYouTube(suffix) {
     const q = `${f.artist.value} ${f.title.value} ${suffix}`.trim();
     if (!f.title.value.trim()) { toast('제목을 먼저 입력해 주세요'); return; }
     openExternal(`https://www.youtube.com/results?search_query=${encodeURIComponent(q)}`);
-    toast('유튜브에서 영상을 찾은 뒤 [공유] → [EarllnSing]을 누르면 이 칸에 들어갑니다', 4500);
-  };
+    toast('영상을 찾은 뒤 [공유] → [EarllnSing에 추가]를 누르면 여기에 들어갑니다', 4500);
+  }
 
-  const body = [
-    el('label.lbl', {}, '반주(MR) 영상 *'),
-    el('div.row', {}, [f.mr, pasteBtn(f.mr, onMrChange)]),
-    info,
-    el('div.row', {}, [el('button.btn.sm', { type: 'button', onclick: () => searchYouTube('노래방') }, '🔍 유튜브에서 반주 찾기')]),
-    el('label.lbl', {}, '제목 / 가수'),
-    el('div.row', {}, [f.title, el('button.icon-btn', { type: 'button', title: '제목과 가수 바꾸기', onclick: () => { const t = f.title.value; f.title.value = f.artist.value; f.artist.value = t; } }, '⇄'), f.artist]),
-    el('label.lbl', {}, '원곡 (가수가 부른 노래)'),
-    el('div.row', {}, [f.orig, pasteBtn(f.orig)]),
-    el('div.row', {}, [
-      el('button.btn.sm', { type: 'button', onclick: () => searchYouTube('') }, '🔍 유튜브에서 원곡 찾기'),
-      el('span.lbl-inline', {}, '원곡 싱크(초)'), f.origOffset,
-    ]),
-    el('div.hint', {}, '원곡 싱크: 반주 0초일 때 원곡이 몇 초 지점인지. 재생 화면의 ⚙싱크에서 들으면서 맞추는 게 편합니다.'),
-    el('label.lbl', {}, '가사'),
-    el('div.row', {}, [
-      el('button.btn.sm.accent', { type: 'button', onclick: () => findLyrics() }, '🔎 가사 자동 찾기'),
-      el('button.btn.sm', { type: 'button', onclick: async () => { const t = await readClipboard(); if (t) { f.lyrics.value = t; lyricsFromOrig = false; updateLyrInfo(); } } }, '붙여넣기'),
-      el('button.btn.sm', { type: 'button', onclick: () => { f.lyrics.value = ''; updateLyrInfo(); } }, '지우기'),
-    ]),
-    f.lyrics,
-    lyrInfo,
-    el('label.lbl', {}, '메모'),
-    f.memo,
-  ];
+  async function pasteInto(key) {
+    const t = await readClipboard();
+    const id = parseYouTubeId(findYouTubeUrl(t) || t);
+    if (!id) { toast('클립보드에 유튜브 링크가 없습니다'); return; }
+    st[key] = { id };
+    slots[key].cands.innerHTML = '';
+    drawSlot(key);
+  }
 
-  async function findLyrics() {
-    const title = f.title.value.trim();
-    const artist = f.artist.value.trim();
-    if (!title) { toast('제목을 먼저 입력해 주세요'); return; }
-    lyrInfo.textContent = '가사를 찾는 중…';
-    try {
-      const base = 'https://lrclib.net/api/search?';
-      let results = await httpGetJson(base + new URLSearchParams({ track_name: title, ...(artist ? { artist_name: artist } : {}) }));
-      if (!results.length) results = await httpGetJson(base + new URLSearchParams({ q: `${title} ${artist}`.trim() }));
-      if (!results.length && artist) results = await httpGetJson(base + new URLSearchParams({ track_name: title }));
-      updateLyrInfo();
-      if (!results.length) { toast('가사를 찾지 못했습니다. 직접 붙여넣어 주세요.', 3500); return; }
-      results.sort((a, b) => (b.syncedLyrics ? 1 : 0) - (a.syncedLyrics ? 1 : 0));
-      const pick = openModal('가사 선택', [
-        el('div.hint', {}, '시간 정보(싱크)가 있는 가사를 고르면 색이 바뀌며 진행됩니다. 출처: LRCLIB'),
-        ...results.slice(0, 15).map((r) => el('button.sheet-btn.lyr-result', {
-          type: 'button',
-          onclick: () => {
-            f.lyrics.value = r.syncedLyrics || r.plainLyrics || '';
-            lyricsFromOrig = !!r.syncedLyrics;
-            updateLyrInfo();
-            pick.close();
-          },
-        }, [
-          el('div', {}, `${r.trackName} - ${r.artistName}`),
-          el('div.small', {}, `${r.syncedLyrics ? '✔ 싱크 가사' : '가사만'} · ${fmtTime(r.duration)}${r.albumName ? ' · ' + r.albumName : ''}`),
-          el('div.small.preview', {}, plainLines(r.syncedLyrics || r.plainLyrics || '').slice(0, 2).join(' / ')),
-        ])),
-      ]);
-    } catch (e) {
-      updateLyrInfo();
-      toast('가사 검색 실패: ' + e.message, 3500);
+  /** 링크 하나 → 노래방/원곡 자동 판단 후 자리에 넣고 짝 영상 찾기 */
+  async function handleLink(text) {
+    const id = parseYouTubeId(findYouTubeUrl(text) || text);
+    if (!id) { status.textContent = text ? '유튜브 링크를 인식할 수 없습니다' : ''; return; }
+    status.textContent = '영상 정보를 가져오는 중…';
+    let v = { id };
+    try { v = await yt.videoInfo(id); } catch (e) { status.textContent = '영상 정보를 가져오지 못했습니다: ' + e.message; }
+    const karaoke = v.title ? yt.isKaraoke(v.title, v.channel) : true;
+    const key = karaoke ? 'mr' : 'orig';
+    st[key] = v;
+    slots[key].cands.innerHTML = '';
+    if (v.title) {
+      const parsed = parseVideoTitle(v.title, v.channel);
+      if (!f.title.value.trim()) f.title.value = parsed.title;
+      if (!f.artist.value.trim()) f.artist.value = parsed.artist;
+      status.textContent = karaoke ? '노래방 영상으로 넣었습니다.' : '원곡 영상으로 넣었습니다.';
+    }
+    const dup = karaoke && store.findByMr(id);
+    if (dup && (!song || dup.id !== song.id)) status.textContent = `⚠ 이미 등록된 노래방 영상입니다: ${dup.title}`;
+    drawSlot(key);
+    f.link.value = '';
+    const other = karaoke ? 'orig' : 'mr';
+    if (!st[other]) {
+      if (yt.hasApiKey()) { status.textContent += ` ${karaoke ? '원곡' : '노래방'} 영상을 자동으로 찾는 중…`; await autoFind(other, false); status.textContent = status.textContent.replace(/ \S+ 영상을 자동으로 찾는 중…$/, ''); }
+      else status.textContent += ` ${karaoke ? '원곡' : '노래방'} 영상은 [유튜브에서 직접 찾기]로 넣어 주세요. (설정에서 API 키를 넣으면 자동으로 찾습니다)`;
     }
   }
 
+  f.link.addEventListener('change', () => handleLink(f.link.value));
+
+  const body = [
+    el('label.lbl', {}, '유튜브 링크 넣기'),
+    el('div.row', {}, [f.link, el('button.btn.sm', { type: 'button', onclick: async () => handleLink(await readClipboard()) }, '붙여넣기')]),
+    status,
+    el('label.lbl', {}, '제목 / 가수'),
+    el('div.row', {}, [f.title, el('button.icon-btn', { type: 'button', title: '제목과 가수 바꾸기', onclick: () => { const t = f.title.value; f.title.value = f.artist.value; f.artist.value = t; } }, '⇄'), f.artist]),
+    slots.mr.box,
+    slots.orig.box,
+    el('details.adv', {}, [
+      el('summary', {}, '원곡 싱크 (고급)'),
+      el('div.row', {}, [el('span.lbl-inline', {}, '반주 0초일 때 원곡 위치(초)'), f.origOffset]),
+      el('div.hint', {}, '재생 화면의 ⚙ 싱크에서 들으면서 맞추는 게 편합니다.'),
+    ]),
+  ];
+
   const save = async () => {
-    const mrId = parseYouTubeId(f.mr.value);
-    if (!mrId) { toast('반주(MR) 유튜브 링크를 넣어 주세요'); f.mr.focus(); return; }
-    const origRaw = f.orig.value.trim();
-    const origId = origRaw ? parseYouTubeId(origRaw) : '';
-    if (origRaw && !origId) { toast('원곡 링크를 인식할 수 없습니다'); return; }
+    if (!st.mr) { toast('노래방 영상을 넣어 주세요'); return; }
     const data = {
-      mrId, origId: origId || '',
-      title: f.title.value.trim() || '제목 없음',
+      mrId: st.mr.id,
+      origId: st.orig ? st.orig.id : '',
+      title: f.title.value.trim() || st.mr.title || '제목 없음',
       artist: f.artist.value.trim(),
       origOffset: Number(f.origOffset.value) || 0,
-      lyrics: f.lyrics.value,
-      lyricsFromOrig,
-      memo: f.memo.value.trim(),
     };
     if (isNew) {
-      const dup = store.findByMr(mrId);
-      if (dup && !(await confirmDialog(`이미 ${dup.no}번으로 등록된 영상입니다. 그래도 추가할까요?`, '추가'))) return;
-      const created = store.addSong(data);
-      toast(`${created.no}번으로 추가했습니다`);
+      const dup = store.findByMr(data.mrId);
+      if (dup && !(await confirmDialog(`이미 등록된 노래방 영상입니다 (${dup.title}). 그래도 추가할까요?`, '추가'))) return;
+      store.addSong(data);
+      toast('추가했습니다');
     } else {
       store.updateSong(song.id, data);
       toast('저장했습니다');
@@ -446,7 +371,7 @@ function openEditor(song, preset = {}) {
     render();
   };
 
-  const m = openModal(isNew ? '곡 추가' : `${song.no}번 편집`, body, {
+  const m = openModal(isNew ? '곡 추가' : '곡 편집', body, {
     className: 'editor',
     actions: [
       el('button.btn', { type: 'button', onclick: () => m.close() }, '취소'),
@@ -454,40 +379,29 @@ function openEditor(song, preset = {}) {
     ],
     onClose: () => { if (currentEditor && currentEditor.m === m) currentEditor = null; },
   });
-  currentEditor = { m, f, onMrChange };
+  currentEditor = { m, handleLink };
 
-  if (preset.mr) { f.mr.value = preset.mr; onMrChange(); }
-  if (preset.orig) f.orig.value = preset.orig;
+  drawSlot('mr');
+  drawSlot('orig');
+  if (preset.link) handleLink(preset.link);
 }
-
-let currentEditor = null;
 
 // ---------- 공유받은 링크 / 클립보드 ----------
 async function handleSharedText(text) {
-  const url = findYouTubeUrl(text) || text;
-  const id = parseYouTubeId(url);
+  const id = parseYouTubeId(findYouTubeUrl(text) || text);
   if (!id) { toast('유튜브 링크가 아닙니다'); return; }
-  const link = `https://youtu.be/${id}`;
-  if (currentEditor) {
-    const which = await chooseDialog('받은 링크를 어디에 넣을까요?', [
-      { label: '반주(MR)', value: 'mr' },
-      { label: '원곡', value: 'orig', primary: true },
-    ]);
-    if (which === 'mr') { currentEditor.f.mr.value = link; currentEditor.onMrChange(); }
-    else if (which === 'orig') currentEditor.f.orig.value = link;
-    return;
-  }
+  if (currentEditor) { currentEditor.handleLink(`https://youtu.be/${id}`); return; }
   const dup = store.findByMr(id);
   if (dup) {
-    const act = await chooseDialog(`이미 등록된 곡입니다: ${dup.no} ${dup.title}`, [
+    const act = await chooseDialog(`이미 등록된 곡입니다: ${dup.title}`, [
       { label: '편집', value: 'edit' },
-      { label: '예약', value: 'reserve', primary: true },
+      { label: '▶ 재생', value: 'play', primary: true },
     ]);
     if (act === 'edit') openEditor(dup);
-    else if (act === 'reserve') reserve(dup, false);
+    else if (act === 'play') play([dup], 0);
     return;
   }
-  openEditor(null, { mr: link });
+  openEditor(null, { link: `https://youtu.be/${id}` });
 }
 
 let lastClipOffered = localStorage.getItem('sing.lastClip') || '';
@@ -496,14 +410,14 @@ async function checkClipboard() {
   const t = await readClipboard();
   const url = findYouTubeUrl(t);
   const id = url && parseYouTubeId(url);
-  if (!id || id === lastClipOffered || store.findByMr(id)) return;
+  if (!id || id === lastClipOffered || store.findByMr(id) || store.songs().some((s) => s.origId === id)) return;
   lastClipOffered = id;
   localStorage.setItem('sing.lastClip', id);
   const bar = $('#clip-bar');
   bar.innerHTML = '';
   bar.append(
-    el('span', {}, '복사한 유튜브 링크를 곡으로 추가할까요?'),
-    el('button.btn.sm.primary', { type: 'button', onclick: () => { bar.classList.add('hidden'); openEditor(null, { mr: `https://youtu.be/${id}` }); } }, '추가'),
+    el('span', {}, '복사한 유튜브 링크로 곡을 추가할까요?'),
+    el('button.btn.sm.primary', { type: 'button', onclick: () => { bar.classList.add('hidden'); openEditor(null, { link: `https://youtu.be/${id}` }); } }, '추가'),
     el('button.icon-btn', { type: 'button', onclick: () => bar.classList.add('hidden') }, '✕'),
   );
   bar.classList.remove('hidden');
@@ -513,23 +427,30 @@ async function checkClipboard() {
 // ---------- 설정 ----------
 function openSettings() {
   const st = store.settings();
-  const toggle = (key, label, desc) => {
-    const input = el('input', { type: 'checkbox' });
-    input.checked = !!st[key];
-    input.addEventListener('change', () => store.updateSettings({ [key]: input.checked }));
-    return el('label.set-row', {}, [el('div', {}, [el('div', {}, label), desc ? el('div.small', {}, desc) : null]), input]);
+
+  const repeatRow = el('div.seg', {}, [['none', '반복 안 함'], ['one', '한 곡 반복'], ['all', '전체 반복']].map(([v, label]) => el('button.seg-btn', {
+    type: 'button', 'data-on': st.repeat === v ? '1' : null,
+    onclick: (e) => {
+      store.updateSettings({ repeat: v });
+      repeatRow.querySelectorAll('.seg-btn').forEach((b) => b.removeAttribute('data-on'));
+      e.currentTarget.setAttribute('data-on', '1');
+    },
+  }, label)));
+
+  const keyInput = el('input.input', { type: 'password', placeholder: 'AIza로 시작하는 키', value: st.ytApiKey || '', autocomplete: 'off' });
+  const keyStatus = el('div.hint', {}, st.ytApiKey ? '키가 저장되어 있습니다.' : '키가 없으면 자동 찾기를 쓸 수 없습니다.');
+  const saveKey = async () => {
+    const k = keyInput.value.trim();
+    store.updateSettings({ ytApiKey: k });
+    if (!k) { keyStatus.textContent = '키를 지웠습니다.'; return; }
+    keyStatus.textContent = '확인 중…';
+    try {
+      await yt.videoInfo('jNQXAC9IVRw');
+      keyStatus.textContent = '✔ 키가 정상 동작합니다.';
+    } catch (e) {
+      keyStatus.textContent = '✖ ' + e.message;
+    }
   };
-  const colors = ['#22d3ee', '#f472b6', '#facc15', '#4ade80', '#a78bfa', '#fb923c'];
-  const colorRow = el('div.color-row', {}, colors.map((c) => el('button.swatch', {
-    type: 'button', style: { background: c }, 'data-on': st.lyricColor === c ? '1' : null,
-    onclick: (e) => { store.updateSettings({ lyricColor: c }); colorRow.querySelectorAll('.swatch').forEach((b) => b.removeAttribute('data-on')); e.currentTarget.setAttribute('data-on', '1'); },
-  })));
-  const modeSel = el('select.input', {}, [
-    el('option', { value: 'mix' }, '반주 + 원곡 같이 듣기'),
-    el('option', { value: 'solo' }, '원곡만 듣기 (반주 끄기)'),
-  ]);
-  modeSel.value = st.originalMode;
-  modeSel.addEventListener('change', () => store.updateSettings({ originalMode: modeSel.value }));
 
   const fileInput = el('input', { type: 'file', accept: 'application/json,.json,text/plain', style: { display: 'none' } });
   fileInput.addEventListener('change', async () => {
@@ -554,45 +475,57 @@ function openSettings() {
   });
 
   openModal('설정', [
-    el('div.set-section', {}, '재생'),
-    toggle('autoNext', '예약곡 자동 시작', '곡이 끝나면 다음 예약곡을 바로 시작합니다'),
-    toggle('showScore', '점수 보기', '곡이 끝나면 점수를 보여줍니다 (마이크를 쓰지 않는 재미용 점수)'),
-    toggle('autoHideControls', '리모콘 버튼 자동 숨김', '5초 동안 조작하지 않으면 숨깁니다. 화면을 누르면 다시 나옵니다'),
-    el('label.lbl', {}, '원곡 버튼을 눌렀을 때'),
-    modeSel,
-    el('label.lbl', {}, '가사 색'),
-    colorRow,
+    el('div.set-section', {}, '반복 재생'),
+    repeatRow,
+    el('div.hint', {}, '전체 반복: 재생을 시작한 목록(전체/애창곡/가수별 등)을 끝까지 재생한 뒤 처음부터 다시 재생합니다.'),
+
+    el('div.set-section', {}, '유튜브 API 키 (짝 영상 자동 찾기)'),
+    el('div.row', {}, [keyInput, el('button.btn.sm.primary', { type: 'button', onclick: saveKey }, '저장·확인')]),
+    keyStatus,
+    el('details.adv', {}, [
+      el('summary', {}, 'API 키 받는 방법 (무료, 약 10분)'),
+      el('ol.steps', {}, [
+        el('li', {}, '구글 클라우드 콘솔(console.cloud.google.com)에 구글 계정으로 로그인'),
+        el('li', {}, '상단의 프로젝트 선택 → [새 프로젝트] → 이름 아무거나 → 만들기'),
+        el('li', {}, '[API 및 서비스] → [라이브러리] → "YouTube Data API v3" 검색 → [사용]'),
+        el('li', {}, '[API 및 서비스] → [사용자 인증 정보] → [사용자 인증 정보 만들기] → [API 키]'),
+        el('li', {}, '만들어진 키를 눌러 [API 제한사항]에서 "YouTube Data API v3"만 선택 후 저장 (애플리케이션 제한사항은 "없음")'),
+        el('li', {}, '키를 복사해 위 칸에 붙여넣고 [저장·확인]'),
+      ]),
+      el('div.hint', {}, '무료 사용량으로 하루 약 50곡 정도 자동 찾기가 됩니다. 결제 정보는 넣지 않아도 됩니다. 키는 이 휴대폰에만 저장되고 백업 파일에는 들어가지 않습니다.'),
+      el('button.btn.sm', { type: 'button', onclick: () => openExternal('https://console.cloud.google.com/apis/library/youtube.googleapis.com') }, '구글 클라우드 콘솔 열기'),
+    ]),
+
     el('div.set-section', {}, '백업'),
     el('div.hint', {}, '곡 목록은 이 휴대폰에만 저장됩니다. 앱을 지우면 사라지니 가끔 백업해 두세요.'),
     el('div.row', {}, [
-      el('button.btn', { type: 'button', onclick: () => saveFile(`sing-backup-${new Date().toISOString().slice(0, 10)}.json`, store.exportJson()) }, '⬇ 백업 파일 저장'),
+      el('button.btn', { type: 'button', onclick: () => saveFile(`earllnsing-backup-${new Date().toISOString().slice(0, 10)}.json`, store.exportJson()) }, '⬇ 백업 파일 저장'),
       el('button.btn', { type: 'button', onclick: () => fileInput.click() }, '⬆ 백업 불러오기'),
       fileInput,
     ]),
+
     el('div.set-section', {}, '정보'),
     el('div.small', {}, `EarllnSing v${APP_VERSION} · 곡 ${store.songs().length}개`),
-    el('div.small', {}, '영상은 유튜브 공식 플레이어로 재생됩니다. 가사 검색: LRCLIB (lrclib.net)'),
+    el('div.small', {}, '영상은 유튜브 공식 플레이어로 재생됩니다.'),
+    el('div.small.safety', {}, '⚠ 운전 중에는 화면을 보거나 조작하지 마세요. 정차 중에 조작하세요.'),
   ]);
 }
 
 // ---------- 뒤로가기 (안드로이드) ----------
 window.singHandleBack = () => {
   if (closeModal()) return true;
-  if (player.handleBack()) { render(); return true; }
+  if (player.handleBack()) return true;
   if (ui.tab === 'artist' && ui.artist != null) { ui.artist = null; render(); return true; }
   if (ui.query) { ui.query = ''; $('#search').value = ''; render(); return true; }
   return false;
 };
 
-// 네이티브에서 공유받은 텍스트 전달
 window.singOnShared = (text) => handleSharedText(text);
 
 // ---------- 시작 ----------
 function init() {
   player = new KaraokePlayer($('#player'), {
-    onFinished: onSongFinished,
-    onRequestKeypad: openKeypad,
-    onRequestQueue: openQueue,
+    onClose: () => render(),
     onEditSong: (s) => openEditor(store.getSong(s.id)),
   });
 
@@ -604,14 +537,10 @@ function init() {
   const search = $('#search');
   search.addEventListener('input', debounce(() => { ui.query = search.value; render(); }, 120));
   $('#btn-add').addEventListener('click', () => openEditor(null));
-  $('#btn-keypad').addEventListener('click', openKeypad);
-  $('#btn-queue').addEventListener('click', openQueue);
   $('#btn-settings').addEventListener('click', openSettings);
-  $('#start-btn').addEventListener('click', startFromQueue);
+  $('#play-all').addEventListener('click', () => { const list = visibleSongs(); if (list.length) play(list, 0); });
 
   render();
-
-  // 네이티브가 페이지 로딩 전에 받은 공유 링크가 있으면 보내 달라고 알린다
   notifyReady();
   window.addEventListener('focus', () => setTimeout(checkClipboard, 300));
   document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(checkClipboard, 300); });

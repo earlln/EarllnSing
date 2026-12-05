@@ -83,3 +83,6 @@ export async function readClipboard() {
   }
   try { return await navigator.clipboard.readText(); } catch { return ''; }
 }
+
+/** 재생 중에는 가로 화면 고정 */
+export function setLandscape(on) { send('landscape', { on: !!on }); }

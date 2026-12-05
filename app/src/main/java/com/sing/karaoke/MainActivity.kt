@@ -6,6 +6,7 @@ import android.content.ActivityNotFoundException
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
@@ -167,6 +168,11 @@ class MainActivity : Activity() {
             "readClipboard" -> reply(id, true, readClipboard())
             "keepScreenOn" -> setKeepScreenOn(data.optBoolean("on"))
             "immersive" -> applyImmersive(data.optBoolean("on"))
+            "landscape" -> {
+                requestedOrientation =
+                    if (data.optBoolean("on")) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                    else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            }
         }
     }
 
@@ -331,7 +337,7 @@ class MainActivity : Activity() {
     companion object {
         private const val TAG = "Sing"
         private const val APP_HOST = "appassets.androidplatform.net"
-        private val ALLOWED_HOSTS = setOf("lrclib.net", "www.youtube.com", "youtube.com")
+        private val ALLOWED_HOSTS = setOf("www.googleapis.com", "www.youtube.com", "youtube.com")
         private const val REQ_OPEN_FILE = 1001
         private const val REQ_SAVE_FILE = 1002
     }
