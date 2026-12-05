@@ -66,6 +66,19 @@ await page.route(/googleapis\.com\/youtube\/v3\//, (r) => {
   return r.fulfill({ contentType: 'application/json', headers: cors, body: JSON.stringify({ items: list.map((v) => ({ id: { videoId: v.id }, snippet: { title: v.title, channelTitle: v.channel } })) }) });
 });
 await page.route(/i\.ytimg\.com/, (r) => r.fulfill({ status: 404, body: '' }));
+// 가짜 노래방 번호 검색 서비스
+const NUMS = {
+  tj: { '좋은 날': [{ no: '31341', title: '좋은 날', singer: '아이유' }, { no: '99999', title: '좋은날', singer: '다른가수' }], 'Good Day': [{ no: '11111', title: 'Good Day', singer: 'Other' }], '밤편지': [{ no: '48671', title: '밤편지', singer: '아이유' }] },
+  kumyoung: { '좋은 날': [{ no: '46406', title: '좋은날', singer: '아이유(IU)' }], '밤편지': [{ no: '49744', title: '밤편지', singer: '아이유' }] },
+};
+await page.route(/api\.manana\.kr\/karaoke\//, (r) => {
+  const u = new URL(r.request().url());
+  const m = u.pathname.match(/\/karaoke\/(song|singer)\/(.+)\.json$/);
+  const kw = decodeURIComponent(m[2]);
+  const brand = u.searchParams.get('brand');
+  const list = m[1] === 'song' ? (NUMS[brand][kw] || []) : [];
+  return r.fulfill({ contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(list.map((x) => ({ brand, ...x }))) });
+});
 await page.addInitScript(() => { window.__mockDuration = 20; });
 
 await page.goto(base + 'index.html');
@@ -107,6 +120,14 @@ check((await page.locator('.editor input[placeholder="제목"]').inputValue()) =
 await page.click('.modal-actions >> text=저장');
 await page.waitForTimeout(200);
 check((await page.locator('.song-row').count()) === 2, '두 곡 등록');
+const nums = await page.locator('.song-nums').allInnerTexts();
+check(nums[0].includes('31341') && nums[0].includes('46406'), `좋은날 번호 자동 (영문 제목에서도, 다른 가수 제외) ${nums[0].replace(/\n/g, ' ')}`);
+check(nums[1].includes('48671') && nums[1].includes('49744'), `밤편지 번호 자동 ${nums[1].replace(/\n/g, ' ')}`);
+await page.fill('#search', '4867');
+await page.waitForTimeout(250);
+check((await page.locator('.song-row').count()) === 1, '노래방 번호로 검색');
+await page.fill('#search', '');
+await page.waitForTimeout(250);
 
 // 곡 추가 3: 원곡이 아닌데 노래방이 아닌 영상을 반주로 넣으면 경고
 await page.click('#btn-add');

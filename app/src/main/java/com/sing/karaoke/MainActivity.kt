@@ -337,7 +337,7 @@ class MainActivity : Activity() {
     companion object {
         private const val TAG = "Sing"
         private const val APP_HOST = "appassets.androidplatform.net"
-        private val ALLOWED_HOSTS = setOf("www.googleapis.com", "www.youtube.com", "youtube.com")
+        private val ALLOWED_HOSTS = setOf("www.googleapis.com", "www.youtube.com", "youtube.com", "api.manana.kr")
         private const val REQ_OPEN_FILE = 1001
         private const val REQ_SAVE_FILE = 1002
     }

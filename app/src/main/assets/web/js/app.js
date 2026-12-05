@@ -4,10 +4,11 @@ import { $, el, toast, parseYouTubeId, findYouTubeUrl, parseVideoTitle, debounce
 import { matches } from './hangul.js';
 import * as store from './store.js';
 import * as yt from './youtube.js';
+import { findNumbers, numbersFromTitle } from './numbers.js';
 import { openExternal, saveFile, readClipboard, isNative, notifyReady } from './bridge.js';
 import { KaraokePlayer } from './player.js';
 
-export const APP_VERSION = '1.1.0';
+export const APP_VERSION = '1.2.0';
 
 const ui = { tab: 'all', query: '', artist: null };
 let player;
@@ -72,7 +73,7 @@ function chooseDialog(message, options) {
 function visibleSongs() {
   let list = store.songs().slice();
   const q = ui.query.trim();
-  if (q) list = list.filter((s) => String(s.no).startsWith(q) || matches(s.title, q) || matches(s.artist, q));
+  if (q) list = list.filter((s) => (/^\d+$/.test(q) && (s.tjNo.startsWith(q) || s.kyNo.startsWith(q))) || matches(s.title, q) || matches(s.artist, q));
   switch (ui.tab) {
     case 'fav': return list.filter((s) => s.fav).sort((a, b) => a.no - b.no);
     case 'recent': return list.filter((s) => s.lastPlayed).sort((a, b) => b.lastPlayed - a.lastPlayed).slice(0, 50);
@@ -139,6 +140,10 @@ function songRow(s, list, i) {
         s.artist || '가수 미입력',
         s.origId ? el('span.tag', {}, '🎤 원곡') : el('span.tag.dim', {}, '원곡 없음'),
       ]),
+      el('div.song-nums', {}, [
+        el('span.num.tj', {}, ['TJ ', el('b', {}, s.tjNo || '－')]),
+        el('span.num.ky', {}, ['금영 ', el('b', {}, s.kyNo || '－')]),
+      ]),
     ]),
     el('button.star', { type: 'button', onclick: (e) => { e.stopPropagation(); store.updateSong(s.id, { fav: !s.fav }); render(); } }, s.fav ? '★' : '☆'),
     el('button.more', { type: 'button', onclick: (e) => { e.stopPropagation(); songMenu(s); } }, '⋯'),
@@ -186,7 +191,39 @@ function openEditor(song, preset = {}) {
     title: el('input.input', { placeholder: '제목', value: song ? song.title : '' }),
     artist: el('input.input', { placeholder: '가수', value: song ? song.artist : '' }),
     origOffset: el('input.input.num', { type: 'number', step: '0.1', value: String(song ? song.origOffset || 0 : 0) }),
+    tjNo: el('input.input.num', { type: 'tel', inputmode: 'numeric', placeholder: 'TJ 번호', value: song ? song.tjNo : '' }),
+    kyNo: el('input.input.num', { type: 'tel', inputmode: 'numeric', placeholder: '금영 번호', value: song ? song.kyNo : '' }),
   };
+  const numStatus = el('div.hint');
+  let numTouched = { tj: false, ky: false };
+  f.tjNo.addEventListener('input', () => { numTouched.tj = true; });
+  f.kyNo.addEventListener('input', () => { numTouched.ky = true; });
+
+  /** 노래방 번호 자동 찾기. manual=true면 이미 있는 번호도 덮어쓴다 */
+  async function autoNumbers(manual) {
+    const title = f.title.value.trim();
+    const artist = f.artist.value.trim();
+    // 금영 영상 제목 속 번호
+    const fromTitle = numbersFromTitle(st.mr && st.mr.title);
+    if (fromTitle.ky && (manual || !f.kyNo.value)) f.kyNo.value = fromTitle.ky;
+    if (fromTitle.tj && (manual || !f.tjNo.value)) f.tjNo.value = fromTitle.tj;
+    if (!title) { if (manual) toast('제목을 먼저 입력해 주세요'); return; }
+    numStatus.textContent = '노래방 번호를 찾는 중…';
+    const r = await findNumbers(title, artist);
+    const lines = [];
+    for (const [key, input, label] of [['tj', f.tjNo, '태진'], ['ky', f.kyNo, '금영']]) {
+      const best = r[key][0];
+      if (best && (manual || (!input.value && !numTouched[key]))) input.value = best.no;
+      if (best) lines.push(`${label} ${best.no}: ${best.title} - ${best.singer}`);
+      else lines.push(`${label}: 못 찾음`);
+    }
+    numStatus.textContent = lines.join(' · ') + ' (틀리면 직접 고쳐 주세요)';
+  }
+
+  function searchNumberWeb(brand) {
+    const q = `${f.title.value} ${f.artist.value} ${brand} 노래방 번호`.trim();
+    openExternal(`https://search.naver.com/search.naver?query=${encodeURIComponent(q)}`);
+  }
   const status = el('div.hint');
   const slots = {
     mr: makeSlot('mr', '🎵 노래방 영상 (반주 + 가사)', '노래방', yt.findKaraoke),
@@ -325,6 +362,7 @@ function openEditor(song, preset = {}) {
     drawSlot(key);
     f.link.value = '';
     const other = karaoke ? 'orig' : 'mr';
+    autoNumbers(false);
     if (!st[other]) {
       if (yt.hasApiKey()) { status.textContent += ` ${karaoke ? '원곡' : '노래방'} 영상을 자동으로 찾는 중…`; await autoFind(other, false); status.textContent = status.textContent.replace(/ \S+ 영상을 자동으로 찾는 중…$/, ''); }
       else status.textContent += ` ${karaoke ? '원곡' : '노래방'} 영상은 [유튜브에서 직접 찾기]로 넣어 주세요. (설정에서 API 키를 넣으면 자동으로 찾습니다)`;
@@ -332,6 +370,10 @@ function openEditor(song, preset = {}) {
   }
 
   f.link.addEventListener('change', () => handleLink(f.link.value));
+  // 제목/가수를 고치면 비어 있는 번호를 다시 찾는다
+  const refindNumbers = () => { if ((!f.tjNo.value && !numTouched.tj) || (!f.kyNo.value && !numTouched.ky)) autoNumbers(false); };
+  f.title.addEventListener('change', refindNumbers);
+  f.artist.addEventListener('change', refindNumbers);
 
   const body = [
     el('label.lbl', {}, '유튜브 링크 넣기'),
@@ -339,6 +381,14 @@ function openEditor(song, preset = {}) {
     status,
     el('label.lbl', {}, '제목 / 가수'),
     el('div.row', {}, [f.title, el('button.icon-btn', { type: 'button', title: '제목과 가수 바꾸기', onclick: () => { const t = f.title.value; f.title.value = f.artist.value; f.artist.value = t; } }, '⇄'), f.artist]),
+    el('label.lbl', {}, '노래방 번호'),
+    el('div.row', {}, [el('span.lbl-inline', {}, '태진'), f.tjNo, el('span.lbl-inline', {}, '금영'), f.kyNo]),
+    el('div.row', {}, [
+      el('button.btn.sm', { type: 'button', onclick: () => autoNumbers(true) }, '🔢 번호 자동 찾기'),
+      el('button.btn.sm', { type: 'button', onclick: () => searchNumberWeb('태진') }, '태진 검색'),
+      el('button.btn.sm', { type: 'button', onclick: () => searchNumberWeb('금영') }, '금영 검색'),
+    ]),
+    numStatus,
     slots.mr.box,
     slots.orig.box,
     el('details.adv', {}, [
@@ -356,6 +406,8 @@ function openEditor(song, preset = {}) {
       title: f.title.value.trim() || st.mr.title || '제목 없음',
       artist: f.artist.value.trim(),
       origOffset: Number(f.origOffset.value) || 0,
+      tjNo: f.tjNo.value.replace(/\D/g, ''),
+      kyNo: f.kyNo.value.replace(/\D/g, ''),
     };
     if (isNew) {
       const dup = store.findByMr(data.mrId);
@@ -422,6 +474,33 @@ async function checkClipboard() {
   );
   bar.classList.remove('hidden');
   setTimeout(() => bar.classList.add('hidden'), 10000);
+}
+
+// ---------- 노래방 번호 한꺼번에 찾기 ----------
+let filling = false;
+async function fillMissingNumbers(button) {
+  if (filling) return;
+  const targets = store.songs().filter((s) => !s.tjNo || !s.kyNo);
+  if (!targets.length) { toast('모든 곡에 번호가 있습니다'); return; }
+  filling = true;
+  const label = button.textContent;
+  let found = 0;
+  try {
+    for (let i = 0; i < targets.length; i++) {
+      const s = targets[i];
+      button.textContent = `찾는 중… ${i + 1}/${targets.length}`;
+      const r = await findNumbers(s.title, s.artist);
+      const patch = {};
+      if (!s.tjNo && r.tj[0]) patch.tjNo = r.tj[0].no;
+      if (!s.kyNo && r.ky[0]) patch.kyNo = r.ky[0].no;
+      if (Object.keys(patch).length) { store.updateSong(s.id, patch); found++; }
+    }
+    toast(`${targets.length}곡 중 ${found}곡의 번호를 찾았습니다. 곡 편집에서 확인해 주세요.`, 4000);
+  } finally {
+    filling = false;
+    button.textContent = label;
+    render();
+  }
 }
 
 // ---------- 설정 ----------
@@ -495,6 +574,10 @@ function openSettings() {
       el('div.hint', {}, '무료 사용량으로 하루 약 50곡 정도 자동 찾기가 됩니다. 결제 정보는 넣지 않아도 됩니다. 키는 이 휴대폰에만 저장되고 백업 파일에는 들어가지 않습니다.'),
       el('button.btn.sm', { type: 'button', onclick: () => openExternal('https://console.cloud.google.com/apis/library/youtube.googleapis.com') }, '구글 클라우드 콘솔 열기'),
     ]),
+
+    el('div.set-section', {}, '노래방 번호'),
+    el('div.hint', {}, '번호가 비어 있는 곡의 태진·금영 번호를 한꺼번에 찾습니다. (비공식 번호 검색 서비스 사용)'),
+    el('button.btn', { type: 'button', onclick: (e) => fillMissingNumbers(e.currentTarget) }, '🔢 빈 번호 모두 찾기'),
 
     el('div.set-section', {}, '백업'),
     el('div.hint', {}, '곡 목록은 이 휴대폰에만 저장됩니다. 앱을 지우면 사라지니 가끔 백업해 두세요.'),

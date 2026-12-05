@@ -8,6 +8,13 @@
 버전을 올릴 때는 `app/build.gradle.kts`의 `versionName`/`versionCode`와
 `app/src/main/assets/web/js/app.js`의 `APP_VERSION`을 함께 바꾸고 여기에 기록합니다.
 
+## [1.2.0] - 2026-12-05
+### 추가
+- 태진(TJ)·금영 노래방 번호 관리: 곡 목록에 표시, 번호로 검색
+- 번호 자동 찾기 (비공식 노래방 번호 검색 서비스 + 금영 영상 제목 속 번호), 틀리면 곡 편집에서 직접 수정
+- 설정 → "빈 번호 모두 찾기"로 기존 곡 번호 한꺼번에 채우기
+- 고정 서명키 설정 간소화 (GitHub Secret 2개: SIGNING_KEYSTORE_B64, SIGNING_STORE_PASSWORD)
+
 ## [1.1.0] - 2026-12-05
 혼자 틀어 놓고 부르는 용도에 맞춰 단순하게 바꿨습니다.
 ### 변경

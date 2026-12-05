@@ -47,6 +47,8 @@ function normalizeSong(s) {
     mrId: s.mrId || '',                        // 노래방(반주) 영상
     origId: s.origId || '',                    // 원곡 영상
     origOffset: Number(s.origOffset) || 0,     // 원곡 시간 = 반주 시간 + origOffset
+    tjNo: String(s.tjNo || '').replace(/\D/g, ''),   // 태진(TJ) 노래방 번호
+    kyNo: String(s.kyNo || '').replace(/\D/g, ''),   // 금영 노래방 번호
     fav: !!s.fav,
     playCount: Number(s.playCount) || 0,
     lastPlayed: Number(s.lastPlayed) || 0,

@@ -12,8 +12,8 @@ android {
         minSdk = 26
         targetSdk = 35
         // 버전 관리: 기능 추가 시 versionName(MAJOR.MINOR.PATCH)과 versionCode(+1)를 함께 올리고 CHANGELOG.md에 기록
-        versionCode = 4
-        versionName = "1.1.0"
+        versionCode = 5
+        versionName = "1.2.0"
     }
 
     buildFeatures {
@@ -21,16 +21,17 @@ android {
     }
 
     // 서명: 항상 같은 키로 서명해야 새 버전을 덮어서 설치할 수 있다(곡 목록 유지).
-    // GitHub Actions에서는 저장소 Secret(SIGNING_KEYSTORE_B64 등)으로 받은 키를 쓰고,
+    // GitHub Actions에서는 저장소 Secret(SIGNING_KEYSTORE_B64, SIGNING_STORE_PASSWORD)으로 받은 키를 쓰고,
     // 없으면 디버그 키로 서명한다(이 경우 빌드마다 키가 달라 업데이트 시 재설치 필요).
     val storePath = System.getenv("SIGNING_STORE_FILE")
     signingConfigs {
         if (!storePath.isNullOrBlank() && file(storePath).exists()) {
             create("release") {
                 storeFile = file(storePath)
-                storePassword = System.getenv("SIGNING_STORE_PASSWORD")
-                keyAlias = System.getenv("SIGNING_KEY_ALIAS")
-                keyPassword = System.getenv("SIGNING_KEY_PASSWORD")
+                val pw = System.getenv("SIGNING_STORE_PASSWORD")
+                storePassword = pw
+                keyAlias = System.getenv("SIGNING_KEY_ALIAS").takeUnless { it.isNullOrBlank() } ?: "earllnsing"
+                keyPassword = System.getenv("SIGNING_KEY_PASSWORD").takeUnless { it.isNullOrBlank() } ?: pw
             }
         }
     }

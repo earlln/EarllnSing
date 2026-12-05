@@ -55,6 +55,10 @@ body.playing #app { display: none; }
 .song-artist { font-size: 14px; color: var(--dim); display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-top: 2px; }
 .tag { font-size: 11px; border: 1px solid var(--accent); color: var(--accent); border-radius: 6px; padding: 0 5px; }
 .tag.dim { border-color: var(--line); color: var(--dim); }
+.song-nums { display: flex; gap: 12px; margin-top: 3px; font-size: 14px; color: var(--dim); font-variant-numeric: tabular-nums; }
+.num b { color: var(--text); font-size: 15px; }
+.num.tj b { color: #60a5fa; }
+.num.ky b { color: #f472b6; }
 .star { background: none; border: none; font-size: 24px; color: #facc15; padding: 6px; }
 .more { background: none; border: none; font-size: 22px; color: var(--dim); padding: 6px 8px; }
 
