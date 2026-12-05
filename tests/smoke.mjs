@@ -86,7 +86,7 @@ check(await page.isVisible('text=아직 곡이 없습니다'), '빈 목록 안�
 
 // 설정: API 키, 반복 기본값
 await page.click('#btn-settings');
-check((await page.locator('.seg-btn[data-on]').innerText()) === '전체 반복', '기본 반복: 전체 반복');
+check((await page.locator('.seg').nth(1).locator('[data-on]').innerText()) === '전체 반복', '기본 반복: 전체 반복');
 await page.fill('input[type=password]', 'AIzaTESTKEY');
 await page.click('text=저장·확인');
 await page.waitForSelector('text=키가 정상 동작합니다');
@@ -224,6 +224,28 @@ await page.waitForSelector('.song-row');
 check((await page.locator('.song-row').count()) === 2, '저장 유지');
 const backup = await page.evaluate(() => localStorage.getItem('sing.state.v1'));
 check(backup.includes('AIzaTESTKEY'), 'API 키 기기에 저장');
+
+// 주간/야간 화면
+await page.click('#btn-settings');
+check((await page.locator('.seg').first().locator('[data-on]').innerText()).includes('자동'), '화면 기본값: 자동');
+check((await page.locator('.hint >> text=일출').innerText()).includes('일몰'), '오늘 일출·일몰 안내');
+await page.click('.seg-btn >> text=항상 밝게');
+check((await page.evaluate(() => document.documentElement.dataset.theme)) === 'light', '항상 밝게');
+await page.screenshot({ path: path.join(shotDir, '8-settings-light.png') });
+await page.click('.modal-head .icon-btn');
+await page.screenshot({ path: path.join(shotDir, '9-list-light.png') });
+await page.click('#btn-settings');
+await page.click('.seg-btn >> text=자동 (일출·일몰)');
+await page.click('.modal-head .icon-btn');
+for (const [iso, want, label] of [['2026-12-05T12:00:00+09:00', 'light', '낮 12시 → 밝게'], ['2026-12-05T22:00:00+09:00', 'dark', '밤 10시 → 어둡게'], ['2026-12-05T07:00:00+09:00', 'dark', '겨울 아침 7시(일출 전) → 어둡게'], ['2026-06-21T19:30:00+09:00', 'light', '여름 저녁 7시 반(일몰 전) → 밝게']]) {
+  const p2 = await browser.newPage({ viewport: { width: 412, height: 860 } });
+  await p2.clock.setFixedTime(new Date(iso));
+  await p2.route(/i\.ytimg\.com/, (r) => r.fulfill({ status: 404, body: '' }));
+  await p2.goto(base + 'index.html');
+  await p2.waitForTimeout(300);
+  check((await p2.evaluate(() => document.documentElement.dataset.theme)) === want, `자동 테마: ${label}`);
+  await p2.close();
+}
 
 console.log(`API 호출: ${apiCalls.join(', ')}`);
 await browser.close();

@@ -86,3 +86,6 @@ export async function readClipboard() {
 
 /** 재생 중에는 가로 화면 고정 */
 export function setLandscape(on) { send('landscape', { on: !!on }); }
+
+/** 상태바 아이콘 색: 밝은 화면이면 어두운 아이콘 */
+export function setStatusBarLight(light) { send('statusBar', { light: !!light }); }

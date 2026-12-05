@@ -7,8 +7,9 @@ import * as yt from './youtube.js';
 import { findNumbers, numbersFromTitle } from './numbers.js';
 import { openExternal, saveFile, readClipboard, isNative, notifyReady } from './bridge.js';
 import { KaraokePlayer } from './player.js';
+import { startThemeClock, refreshTheme, todaySunText } from './theme.js';
 
-export const APP_VERSION = '1.2.0';
+export const APP_VERSION = '1.3.0';
 
 const ui = { tab: 'all', query: '', artist: null };
 let player;
@@ -553,7 +554,21 @@ function openSettings() {
     }
   });
 
+  const themeRow = el('div.seg', {}, [['auto', '자동 (일출·일몰)'], ['light', '항상 밝게'], ['dark', '항상 어둡게']].map(([v, label]) => el('button.seg-btn', {
+    type: 'button', 'data-on': (st.theme || 'auto') === v ? '1' : null,
+    onclick: (e) => {
+      store.updateSettings({ theme: v });
+      refreshTheme();
+      themeRow.querySelectorAll('.seg-btn').forEach((b) => b.removeAttribute('data-on'));
+      e.currentTarget.setAttribute('data-on', '1');
+    },
+  }, label)));
+
   openModal('설정', [
+    el('div.set-section', {}, '화면 (주간/야간)'),
+    themeRow,
+    el('div.hint', {}, `자동: 해가 떠 있는 동안 밝은 화면, 해가 지면 어두운 화면. ${todaySunText()}`),
+
     el('div.set-section', {}, '반복 재생'),
     repeatRow,
     el('div.hint', {}, '전체 반복: 재생을 시작한 목록(전체/애창곡/가수별 등)을 끝까지 재생한 뒤 처음부터 다시 재생합니다.'),
@@ -607,6 +622,7 @@ window.singOnShared = (text) => handleSharedText(text);
 
 // ---------- 시작 ----------
 function init() {
+  startThemeClock();
   player = new KaraokePlayer($('#player'), {
     onClose: () => render(),
     onEditSong: (s) => openEditor(store.getSong(s.id)),

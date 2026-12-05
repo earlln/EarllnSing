@@ -168,6 +168,17 @@ class MainActivity : Activity() {
             "readClipboard" -> reply(id, true, readClipboard())
             "keepScreenOn" -> setKeepScreenOn(data.optBoolean("on"))
             "immersive" -> applyImmersive(data.optBoolean("on"))
+            "statusBar" -> {
+                val light = data.optBoolean("light")
+                val c = WindowCompat.getInsetsController(window, window.decorView)
+                c.isAppearanceLightStatusBars = light
+                c.isAppearanceLightNavigationBars = light
+                val bg = if (light) 0xFFF6F6FB.toInt() else 0xFF0B0B1A.toInt()
+                root.setBackgroundColor(bg)
+                webView.setBackgroundColor(bg)
+                @Suppress("DEPRECATION")
+                window.navigationBarColor = bg
+            }
             "landscape" -> {
                 requestedOrientation =
                     if (data.optBoolean("on")) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
