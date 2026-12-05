@@ -9,7 +9,7 @@ import { openExternal, saveFile, readClipboard, isNative, notifyReady } from './
 import { KaraokePlayer } from './player.js';
 import { startThemeClock, refreshTheme, todaySunText } from './theme.js';
 
-export const APP_VERSION = '1.8.0';
+export const APP_VERSION = '1.8.1';
 
 const ui = { tab: 'all', query: '', artist: null };
 let player;
@@ -471,7 +471,7 @@ function openSettings() {
     repeatRow,
     el('div.hint', {}, '전체 반복: 재생을 시작한 목록(전체/애창곡/가수별 등)을 끝까지 재생한 뒤 처음부터 다시 재생합니다.'),
 
-    el('div.set-section', {}, '음량 줄이기'),
+    el('div.set-section', {}, '음축소'),
     el('div.small', {}, '버튼을 누르면 줄어드는 음량'),
     levelRow,
     el('div.small', {}, '재생을 시작할 때'),

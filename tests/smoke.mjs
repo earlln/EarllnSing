@@ -154,11 +154,11 @@ let s = await st();
 check(s.length === 1 && s[0].id === 'TJMR0000001' && s[0].state === 1 && !s[0].muted && s[0].vol === 100, '영상 하나를 소리 켜고 그대로 재생');
 check((await page.locator('.orig-float, .sync-panel').count()) === 0, '원곡 버튼/싱크 없음');
 // 큰 음소거 버튼: 소리만 끄고 영상은 계속
-check(await page.isVisible('.mute-float'), '음량 줄이기 버튼 항상 보임');
+check(await page.isVisible('.mute-float'), '음축소 버튼 항상 보임');
 await page.click('.mute-float');
 await page.waitForTimeout(300);
 s = await st();
-check(!s[0].muted && s[0].vol === 20 && s[0].state === 1, `음량 줄이기: 20%로, 계속 재생 (${s[0].vol})`);
+check(!s[0].muted && s[0].vol === 20 && s[0].state === 1, `음축소: 20%로, 계속 재생 (${s[0].vol})`);
 check((await page.locator('.mute-float').innerText()).includes('원래대로'), '줄인 상태 표시');
 await page.screenshot({ path: path.join(shotDir, '5-muted.png') });
 await page.screenshot({ path: path.join(shotDir, '4-playing.png') });

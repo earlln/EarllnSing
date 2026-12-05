@@ -9,7 +9,7 @@ export const DEFAULT_SETTINGS = {
   repeat: 'all',     // 'none' 반복 안 함, 'one' 한 곡 반복, 'all' 전체 반복
   theme: 'auto',
   muteDefault: false, // 재생을 시작할 때 음량을 줄인 채로 시작할지 (예전 이름 유지)
-  quietLevel: 20,     // 음량 줄이기를 눌렀을 때 음량(%)
+  quietLevel: 20,     // 음축소를 눌렀을 때 음량(%)
   zoomDefault: false, // 재생을 시작할 때 화면 확대(영상 속 가사 크게)로 시작할지     // 'auto' 일출·일몰에 따라, 'light' 항상 밝게, 'dark' 항상 어둡게
 };
 
