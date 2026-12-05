@@ -9,7 +9,7 @@ import { openExternal, saveFile, readClipboard, isNative, notifyReady } from './
 import { KaraokePlayer } from './player.js';
 import { startThemeClock, refreshTheme, todaySunText } from './theme.js';
 
-export const APP_VERSION = '1.5.0';
+export const APP_VERSION = '1.6.0';
 
 const ui = { tab: 'all', query: '', artist: null };
 let player;
@@ -444,6 +444,15 @@ function openSettings() {
     },
   }, label)));
 
+  const zoomRow = el('div.seg', {}, [[false, '원래 크기'], [true, '확대해서 시작']].map(([v, label]) => el('button.seg-btn', {
+    type: 'button', 'data-on': !!st.zoomDefault === v ? '1' : null,
+    onclick: (e) => {
+      store.updateSettings({ zoomDefault: v });
+      zoomRow.querySelectorAll('.seg-btn').forEach((b) => b.removeAttribute('data-on'));
+      e.currentTarget.setAttribute('data-on', '1');
+    },
+  }, label)));
+
   openModal('설정', [
     el('div.set-section', {}, '화면 (주간/야간)'),
     themeRow,
@@ -456,6 +465,10 @@ function openSettings() {
     el('div.set-section', {}, '재생 시작 소리'),
     muteRow,
     el('div.hint', {}, '재생 화면 오른쪽의 큰 🔇 버튼으로 언제든 바꿀 수 있습니다. 음소거 중에도 영상(가사)은 계속 진행됩니다.'),
+
+    el('div.set-section', {}, '재생 화면 크기'),
+    zoomRow,
+    el('div.hint', {}, '확대: 영상 속 가사가 크게 보이도록 화면을 키웁니다 (가장자리가 조금 잘립니다). 재생 화면의 🔍 버튼으로도 바꿀 수 있습니다.'),
 
     el('div.set-section', {}, '노래방 번호'),
     el('div.hint', {}, '번호가 비어 있는 곡의 태진·금영 번호를 한꺼번에 찾습니다. (비공식 번호 검색 서비스 사용)'),

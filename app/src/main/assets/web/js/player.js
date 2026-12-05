@@ -2,6 +2,8 @@
 // - 곡마다 등록한 유튜브 영상 하나를 가로 전체 화면으로 그대로 재생한다
 // - 재생 관련 조작만: 재생/일시정지, 처음부터, 10초 앞/뒤, 이전/다음 곡, 종료
 // - 큰 음소거 버튼: 영상(가사)은 계속 진행되고 소리만 끈다. 시작 상태는 설정에서
+// - 확대: 영상 속 가사가 크게 보이도록 아래쪽 기준으로 화면을 키운다 (가장자리 잘림)
+// - 유튜브 자동 자막은 부정확해서 끈다
 
 import { el, fmtTime, clamp } from './util.js';
 import * as store from './store.js';
@@ -46,6 +48,7 @@ export class KaraokePlayer {
     this.mrReady = false;
     this.playing = false;
     this.muted = false;
+    this.zoomed = false;
     this.counted = false;
     this.lastRaw = 0;
     this.lastRawAt = 0;
@@ -74,19 +77,16 @@ export class KaraokePlayer {
     u.time = el('div.p-time');
     u.repeatInfo = el('div.p-repeat');
     u.playBtn = btn('⏸', 'big', () => this.togglePlay(), '재생/일시정지');
-    u.progress = el('div.p-progress', {}, [(u.progressBar = el('div.p-progress-bar'))]);
-    u.progress.addEventListener('click', (e) => {
-      e.stopPropagation();
-      const rect = u.progress.getBoundingClientRect();
-      const dur = this.duration();
-      if (dur) this.seek(((e.clientX - rect.left) / rect.width) * dur);
-      this.poke();
-    });
+    u.progress = el('div.p-progress', {}, [
+      el('div.p-progress-track', {}, [(u.progressBar = el('div.p-progress-bar', {}, [el('div.p-progress-thumb')]))]),
+    ]);
+    this.bindProgressDrag();
 
     u.controls = el('div.controls', { onclick: (e) => e.stopPropagation() }, [
       el('div.ctl-top', {}, [
         btn('✕', 'close', () => this.close(), '닫기'),
         el('div.ctl-info', {}, [u.title, el('div.ctl-sub', {}, [u.time, u.repeatInfo])]),
+        (u.zoomBtn = btn('🔍 확대', 'sm', () => this.toggleZoom(), '화면 확대 (가사 크게)')),
         btn('✏ 편집', 'sm', () => { this.pause(); this.onEditSong && this.onEditSong(this.song); }, '곡 편집'),
       ]),
       el('div.ctl-mid', {}, [
@@ -112,6 +112,7 @@ export class KaraokePlayer {
   playList(playlist, index) {
     // 목록 재생을 시작할 때 설정값으로 시작하고, 이후 곡이 넘어가도 누른 상태를 유지한다
     this.muted = !!store.settings().muteDefault;
+    this.zoomed = !!store.settings().zoomDefault;
     this.playlist = playlist.slice();
     this.index = clamp(index, 0, this.playlist.length - 1);
     const s = store.getSong(this.playlist[this.index]);
@@ -138,6 +139,7 @@ export class KaraokePlayer {
     u.message.innerHTML = '';
     this.updateLabels();
     this.updateMute();
+    this.updateZoom();
     this.showControls();
 
     let YT;
@@ -164,6 +166,7 @@ export class KaraokePlayer {
           this.mrReady = true;
           if (this.muted) mr.mute(); else mr.unMute();
           mr.setVolume(100);
+          this.hideCaptions();
           mr.playVideo();
         },
         onStateChange: (e) => { if (this.mr === mr) this.onMrState(e.data); },
@@ -199,7 +202,7 @@ export class KaraokePlayer {
     const u = this.ui;
     if (s === 1) {
       u.loading.classList.add('hidden');
-      if (!this.counted) { this.counted = true; store.markPlayed(this.song.id); }
+      if (!this.counted) { this.counted = true; store.markPlayed(this.song.id); this.hideCaptions(); }
       this.playing = true;
       u.playBtn.textContent = '⏸';
       this.lastRaw = this.mr.getCurrentTime();
@@ -263,6 +266,25 @@ export class KaraokePlayer {
     return this.mr && this.mrReady && this.mr.getDuration ? this.mr.getDuration() || 0 : 0;
   }
 
+  // ---------- 자막 / 확대 ----------
+  /** 유튜브 자동 자막(부정확)을 끈다. 계정 설정에 따라 켜져 나오는 경우가 있다 */
+  hideCaptions() {
+    const mr = this.mr;
+    if (!mr) return;
+    try { mr.unloadModule && mr.unloadModule('captions'); } catch {}
+    try { mr.unloadModule && mr.unloadModule('cc'); } catch {}
+  }
+
+  toggleZoom(force) {
+    this.zoomed = force != null ? force : !this.zoomed;
+    this.updateZoom();
+  }
+
+  updateZoom() {
+    this.root.classList.toggle('zoomed', this.zoomed);
+    this.ui.zoomBtn.textContent = this.zoomed ? '🔍 원래대로' : '🔍 확대';
+  }
+
   // ---------- 음소거 ----------
   toggleMute(force) {
     this.muted = force != null ? force : !this.muted;
@@ -304,8 +326,46 @@ export class KaraokePlayer {
     this.ui.repeatInfo.textContent = `🔁 ${REPEAT_LABEL[rep]}${pos}`;
   }
 
+  /** 진행 막대: 누르거나 손가락으로 끌어서 원하는 위치로 이동 (손을 뗄 때 이동) */
+  bindProgressDrag() {
+    const p = this.ui.progress;
+    const fracAt = (e) => {
+      const rect = p.getBoundingClientRect();
+      return clamp((e.clientX - rect.left) / rect.width, 0, 1);
+    };
+    const preview = (e) => {
+      const dur = this.duration();
+      if (!dur) return;
+      this.dragFrac = fracAt(e);
+      this.ui.progressBar.style.width = `${this.dragFrac * 100}%`;
+      this.ui.time.textContent = `${fmtTime(this.dragFrac * dur)} / ${fmtTime(dur)}`;
+      this.poke();
+    };
+    p.addEventListener('click', (e) => e.stopPropagation());
+    p.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+      if (!this.duration()) return;
+      this.dragging = true;
+      p.classList.add('dragging');
+      try { p.setPointerCapture(e.pointerId); } catch {}
+      preview(e);
+    });
+    p.addEventListener('pointermove', (e) => { if (this.dragging) preview(e); });
+    const end = (e, apply) => {
+      if (!this.dragging) return;
+      this.dragging = false;
+      p.classList.remove('dragging');
+      const dur = this.duration();
+      if (apply && dur && this.dragFrac != null) this.seek(this.dragFrac * dur);
+      this.dragFrac = null;
+      this.poke();
+    };
+    p.addEventListener('pointerup', (e) => end(e, true));
+    p.addEventListener('pointercancel', (e) => end(e, false));
+  }
+
   tick() {
-    if (!this.song) return;
+    if (!this.song || this.dragging) return;
     const t = this.mrTime();
     const dur = this.duration();
     this.ui.time.textContent = `${fmtTime(t)} / ${fmtTime(dur)}`;
@@ -321,7 +381,7 @@ export class KaraokePlayer {
   poke() {
     clearTimeout(this.hideTimer);
     this.hideTimer = setTimeout(() => {
-      if (this.playing) this.root.classList.remove('show-controls');
+      if (this.playing && !this.dragging) this.root.classList.remove('show-controls');
     }, 4000);
   }
 

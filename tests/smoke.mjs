@@ -172,6 +172,27 @@ await page.click('.pc[title="10초 앞으로"]');
 await page.waitForTimeout(200);
 const after = (await st()).find((x) => x.id === 'TJMR0000001').t;
 check(after - before > 9, `10초 앞으로 (${before.toFixed(1)} → ${after.toFixed(1)})`);
+// 진행 막대 끌기: 끄는 동안은 이동하지 않고, 손을 떼면 그 위치로
+const bar = await page.locator('.p-progress').boundingBox();
+const y = bar.y + bar.height / 2;
+await page.mouse.move(bar.x + bar.width * 0.2, y);
+await page.mouse.down();
+await page.mouse.move(bar.x + bar.width * 0.5, y, { steps: 5 });
+await page.mouse.move(bar.x + bar.width * 0.75, y, { steps: 5 });
+const mid = (await st())[0].t;
+check(mid < 13 && (await page.locator('.p-time').innerText()).startsWith('0:15'), `끄는 중에는 미리보기만 (${mid.toFixed(1)}초, ${await page.locator('.p-time').innerText()})`);
+await page.mouse.up();
+await page.waitForTimeout(200);
+const dragged = (await st())[0].t;
+check(dragged > 14.5 && dragged < 16, `진행 막대 끌어서 이동 (${dragged.toFixed(1)}초)`);
+await page.evaluate(`${P('TJMR0000001')}.seekTo(2)`);
+check((await page.evaluate(() => window.__ytlog.some((l) => l[1] === 'unload' && l[2] === 'captions'))), '유튜브 자동 자막 끔');
+// 확대
+await page.click('text=🔍 확대');
+check(await page.evaluate(() => document.querySelector('#player').classList.contains('zoomed')), '확대 버튼');
+await page.screenshot({ path: path.join(shotDir, '6b-zoomed.png') });
+await page.click('text=🔍 원래대로');
+check(!(await page.evaluate(() => document.querySelector('#player').classList.contains('zoomed'))), '확대 해제');
 check((await page.locator('.p-repeat').innerText()).includes('전체 반복'), '반복 상태 표시');
 
 // 곡 끝 → 전체 반복이므로 다음 곡
@@ -197,6 +218,7 @@ await page.setViewportSize({ width: 412, height: 860 });
 await page.click('#btn-settings');
 await page.click('.seg-btn >> text=한 곡 반복');
 await page.click('.seg-btn >> text=음소거로 시작');
+await page.click('.seg-btn >> text=확대해서 시작');
 await page.click('.modal-head .icon-btn');
 await page.locator('.song-row').nth(1).click();
 await page.waitForTimeout(1500);
@@ -204,6 +226,7 @@ await page.evaluate(`${P('KYMR0000002')}.seekTo(19.5)`);
 await page.waitForTimeout(1500);
 const rep = (await st()).find((x) => x.id === 'KYMR0000002');
 check(rep && rep.muted && (await page.locator('.mute-float').innerText()).includes('소리 켜기'), '설정: 음소거로 시작');
+check(await page.evaluate(() => document.querySelector('#player').classList.contains('zoomed')), '설정: 확대해서 시작');
 check((await page.locator('.p-title').innerText()).includes('밤편지') && rep && rep.t < 3, `한 곡 반복 (${rep && rep.t.toFixed(1)}초)`);
 await page.evaluate(() => window.singHandleBack());
 

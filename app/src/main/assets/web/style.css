@@ -151,7 +151,9 @@ body.playing #app { display: none; }
 .player { position: fixed; inset: 0; background: #000; z-index: 50; user-select: none; }
 .stage { position: absolute; inset: 0; overflow: hidden; }
 /* 노래방 영상을 화면 가득 (영상 속 가사가 최대한 크게 보이도록) */
-.video-wrap { position: absolute; inset: 0; }
+.video-wrap { position: absolute; inset: 0; transition: transform .25s; transform-origin: 50% 85%; }
+/* 확대: 영상 속 가사(보통 아래쪽)가 크게 보이도록 아래쪽 기준으로 키운다 */
+.player.zoomed .video-wrap { transform: scale(1.35); }
 .video-wrap iframe, .video-wrap > div { width: 100%; height: 100%; border: 0; pointer-events: none; }
 /* 원곡 플레이어: 소리만 쓰고 화면에는 거의 보이지 않게 둔다 (완전히 숨기면 재생이 멈출 수 있음) */
 
@@ -181,7 +183,10 @@ body.playing #app { display: none; }
 .mute-float.on { background: var(--hot); border-color: var(--hot); }
 .mute-float:active { transform: translateY(-50%) scale(.94); }
 .pc.close { width: 48px; height: 48px; font-size: 20px; }
-.p-progress { height: 22px; display: flex; align-items: center; cursor: pointer; position: relative; }
-.p-progress::before { content: ''; position: absolute; left: 0; right: 0; height: 6px; background: rgba(255,255,255,.2); border-radius: 3px; }
-.p-progress-bar { position: relative; height: 6px; border-radius: 3px; background: linear-gradient(90deg, var(--pri2), var(--accent)); width: 0; }
+.p-progress { height: 44px; display: flex; align-items: center; cursor: pointer; position: relative; touch-action: none; margin: -12px 0 -8px; }
+.p-progress-track { position: relative; width: 100%; height: 8px; background: rgba(255,255,255,.25); border-radius: 4px; }
+.p-progress-bar { position: relative; height: 100%; border-radius: 4px; background: linear-gradient(90deg, var(--pri2), var(--accent)); width: 0; }
+.p-progress-thumb { position: absolute; right: -11px; top: 50%; width: 22px; height: 22px; margin-top: -11px; border-radius: 50%; background: #fff; box-shadow: 0 1px 6px rgba(0,0,0,.6); transition: transform .1s; }
+.p-progress.dragging .p-progress-thumb { transform: scale(1.35); }
+.p-progress.dragging .p-progress-track { height: 12px; }
 

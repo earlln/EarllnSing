@@ -44,6 +44,7 @@
     isMuted() { return this.muted; }
     setPlaybackRate(r) { this.log('rate', r); this.base = this.getCurrentTime(); this.startedAt = performance.now(); this.rate = r; }
     getPlaybackRate() { return this.rate; }
+    unloadModule(m) { this.log('unload', m); }
     getDuration() { return this.dur; }
     getPlayerState() { return this.state; }
     destroy() { this.log('destroy'); clearInterval(this.timer); this.node.remove(); }
