@@ -1,5 +1,6 @@
 package com.sing.karaoke
 
+import com.sing.karaoke.update.AppUpdater
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.ActivityNotFoundException
@@ -46,6 +47,9 @@ import java.util.concurrent.Executors
  * 네이티브 기능은 addWebMessageListener 로 앱 자신의 페이지(메인 프레임)에만 노출한다.
  * (유튜브 iframe 안의 코드는 이 기능에 접근할 수 없다)
  */
+/** 새 버전을 찾는 GitHub 저장소 (Releases 의 APK) */
+private const val UPDATE_REPO = "earlln/EarllnSing"
+
 class MainActivity : Activity() {
 
     private lateinit var webView: WebView
@@ -73,6 +77,7 @@ class MainActivity : Activity() {
         webView.setBackgroundColor(0xFF0B0B1A.toInt())
         root.addView(webView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         setContentView(root)
+        AppUpdater.checkOnLaunch(this, UPDATE_REPO) // 새 버전 확인 (GitHub Releases)
 
         // 상태바/내비게이션바 영역만큼 여백 (전체 화면 재생 중에는 여백 없음)
         ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
@@ -330,6 +335,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         webView.onResume()
+        AppUpdater.onResume(this) // '설치 허용' 설정에서 돌아오면 이어서 설치
         if (immersive) applyImmersive(true)
     }
 
